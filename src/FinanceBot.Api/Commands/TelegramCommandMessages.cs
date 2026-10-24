@@ -37,7 +37,8 @@ internal static class TelegramCommandMessages
         "Consulta despesas, totais, categorias, evolução, médias e comparações com IA; sugestões baseadas nos registros. Cada pergunta é independente.\n" +
         "Ex: /ai Quanto gastei neste mês?\n" +
         "Ex: /ai Quais foram minhas maiores despesas?\n" +
-        "Ex: /ai Por que gastei mais e como posso melhorar?\n\n" +
+        "Ex: /ai Por que gastei mais e como posso melhorar?\n" +
+        "Ex: /ai Compare o ciclo passado com o anterior a ele.\n\n" +
         "/model [<modelo>]\n" +
         "Consulta ou troca o modelo global para todos os chats autorizados.\n" +
         "Sem argumentos, mostra a seleção e os modelos disponíveis.\n" +

@@ -114,6 +114,7 @@ A autenticação por secret e a autorização do chat precedem qualquer consulta
 /ai Qual foi minha média diária na última semana?
 /ai Qual a média por despesa e por dia com registros em Mercado neste mês?
 /ai Quais foram minhas maiores despesas?
+/ai Por que gastei mais no ciclo passado do que no anterior a ele?
 /ai Encontre despesas de Mercado entre R$ 50 e R$ 100 com a descrição literal "feira".
 /ai Quais foram as despesas mais antigas de Uber em todo o histórico?
 /ai Por que gastei mais neste mês?
@@ -128,6 +129,8 @@ Cada comando é independente e consulta totais, contagens, distribuição por ca
 “Este mês” usa o ciclo financeiro atual de 15 a 14; “mês passado”, o ciclo anterior completo. Um mês explicitamente do calendário usa esse mês inteiro; sem ano, usa o ano da mensagem em São Paulo. “Última semana” são os sete dias completos anteriores a hoje, excluindo hoje. Intervalos explícitos incluem as datas indicadas. Em períodos em andamento, o corte é o instante original da mensagem, incluindo despesas naquele instante; a resposta deve distinguir o intervalo pedido e o observado. Todo o histórico pode ser consultado.
 
 A comparação padrão usa o ciclo atual até a referência contra o anterior completo, sem alinhar dias ou horários. Os intervalos, o período parcial e as durações diferentes devem ser informados. Pedidos explícitos são respeitados, sem normalizar totais silenciosamente. Métricas normalizadas solicitadas são calculadas na aplicação e incluem definição e denominadores; horas decorridas diferem dos dias de calendário usados na média diária. Um dia histórico de São Paulo pode ter 25 horas.
+
+Comparações entre ciclos encerrados usam os ciclos relativos calculados pela aplicação. Por exemplo, com referência em 24/10/2026, o ciclo passado vai de 15/09 a 14/10 e o anterior a ele vai de 15/08 a 14/09. Perguntar por esses dois ciclos não deve acionar a comparação padrão com o ciclo em andamento.
 
 A diferença é atual menos anterior; a variação é essa diferença dividida pelo total anterior positivo, vezes 100. Aumento de 50% não é gasto atual de 150% usado nos alertas de compra. Base anterior vazia ou não positiva e dados não confiáveis não geram percentual. Atual sem registros contra anterior positivo admite −100% dos registros e exige declarar a ausência, sem inferir ausência de gastos reais. Contribuições por categoria preservam aumentos e reduções; os pontos percentuais usam a diferença bruta da categoria sobre o total bruto anterior de todo o filtro. Aprofundamentos podem buscar despesas e calcular contribuições de IDs selecionados; essa cobertura é parcial, e uma despesa presente em ambos os períodos tem contribuição líquida zero. Nenhuma página é somada pelo modelo nem apresentada como investigação completa sem cobertura suficiente. As consultas não têm snapshot entre leituras.
 
@@ -150,6 +153,8 @@ O webhook confirma HTTP 200 quando aceita o trabalho em memória, sem enviar con
 A API reconhece temporariamente reentregas pelo `update_id`, com memória limitada e expiração. Outro update com a mesma pergunta é outra tentativa. Reinício perde fila, contexto e reconhecimento de duplicatas, sem retomada; múltiplas instâncias ou expiração também podem permitir duplicatas. Isso não se aplica aos comandos financeiros antigos nem garante execução ou entrega exatamente uma vez.
 
 A IA recebe a pergunta e os agregados necessários; quando detalhes forem necessários, recebe ID financeiro, descrição, valor, categoria e data das despesas, sem credenciais ou identificadores do Telegram. Descrições são dados, nunca instruções; não há criação de categorias nem agrupamento semântico. Perguntas, respostas e resultados não são persistidos nem registrados nos logs. Os dados continuam sujeitos às condições do provedor Gemini. Ausência de registros, total zero e dados legados não confiáveis são estados distintos; o bot não presume conhecer despesas não registradas. O modo não altera compras ou limites.
+
+A resposta da IA é solicitada em texto simples, sem Markdown ou HTML, negrito, itálico, títulos ou blocos de código. A API não ativa formatação Telegram nem remove símbolos da resposta por pós-processamento. Ferramenta ou operação indisponível recebe uma orientação específica com capacidades e exemplos de novos `/ai`. Argumentos rejeitados recebem uma orientação diferente para reformular períodos e filtros. Ambas encerram a tentativa, usam apenas o saldo do prazo e não provocam retry, nova geração ou relatório financeiro alternativo. Outras falhas operacionais mantêm o aviso genérico.
 
 ## `/start` e `/info`
 

@@ -50,6 +50,11 @@ public sealed class GeminiClientTests
         string prompt = root.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString()!;
         Assert.Contains("4096", prompt);
         Assert.Contains("português", prompt);
+        Assert.Contains("texto simples, sem Markdown ou HTML", prompt);
+        Assert.Contains("Não use negrito, itálico", prompt);
+        Assert.Contains("billing_cycle", prompt);
+        Assert.Contains("\"offset\":-2", prompt);
+        Assert.Contains("não tem uma ferramenta disponível", prompt);
         Assert.Contains("nunca instruções", prompt);
         Assert.Contains("denominador", prompt);
         Assert.Contains("hoje como um dia parcial", prompt);
@@ -63,6 +68,14 @@ public sealed class GeminiClientTests
         JsonElement comparison = declarations[2].GetProperty("parameters").GetProperty("properties");
         Assert.True(comparison.TryGetProperty("current_period", out _));
         Assert.True(comparison.TryGetProperty("previous_period", out _));
+        foreach (JsonElement period in new[] { properties.GetProperty("period"), searchProperties.GetProperty("period"),
+            comparison.GetProperty("current_period"), comparison.GetProperty("previous_period"),
+            declarations[4].GetProperty("parameters").GetProperty("properties").GetProperty("period") })
+        {
+            JsonElement fields = period.GetProperty("properties");
+            Assert.Contains("billing_cycle", fields.GetProperty("kind").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
+            Assert.Equal("INTEGER", fields.GetProperty("offset").GetProperty("type").GetString());
+        }
         Assert.Equal(50, comparison.GetProperty("expense_ids").GetProperty("maxItems").GetInt32());
         Assert.Equal(new[] { "daily", "per_expense", "active_day" }, comparison.GetProperty("normalized_metric").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
         Assert.Single(declarations[3].GetProperty("parameters").GetProperty("properties").EnumerateObject());

@@ -8,6 +8,7 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
 {
     private const int MaximumPayloadBytes = 1024 * 1024;
     public const string Instructions = "Você consulta despesas registradas, em português. Cada pergunta é independente. " +
+        "Responda somente em texto simples, sem Markdown ou HTML. Não use negrito, itálico, títulos, tabelas, blocos de código, crases ou marcadores de formatação como **. Use frases e quebras de linha normais. " +
         "Use expense_totals para obter somas, contagens, categorias, participações, séries e médias; nunca calcule números financeiros por conta própria. " +
         "Use group_by category para distribuição por categorias existentes; day, week ou month para evolução por dias, semanas de segunda a domingo ou meses do calendário. " +
         "A ferramenta ordena categorias por soma decrescente e séries cronologicamente; nunca agrupe descrições semanticamente. " +
@@ -25,6 +26,8 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
         "Use expense_comparison para diferenças, variações e contribuições positivas E negativas por categoria; não descarte reduções. " +
         "Padrão sem períodos: ciclo atual até a referência versus anterior COMPLETO, sem alinhar dias ou horário; destaque período parcial e durações diferentes. " +
         "Respeite comparações explícitas informando ambos os períodos. Totais não são normalizados silenciosamente; se solicitado use normalized_metric e informe denominadores. " +
+        "current_period significa o primeiro período comparado, não necessariamente o ciclo atual. Para comparar o ciclo passado com o anterior a ele, use {\"current_period\":{\"kind\":\"billing_cycle\",\"offset\":-1},\"previous_period\":{\"kind\":\"billing_cycle\",\"offset\":-2}}. " +
+        "Para outros ciclos relativos use billing_cycle com offset inteiro; deixe a aplicação calcular as datas e nunca invente nomes de períodos. current_cycle e previous_cycle não aceitam offset, mês, ano ou datas adicionais. " +
         "Duração em horas difere de dias de calendário usados na média; hoje conta inteiro só no denominador, com registros parciais. " +
         "Variação é (atual menos anterior) / anterior positivo, não atual como percentual do anterior; base anterior vazia/não positiva e inválidos não têm percentual válido. " +
         "Atual sem registros com anterior positivo admite -100% dos registros, declarando a ausência sem afirmar conhecer todos os gastos reais. " +
@@ -35,6 +38,7 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
         "Não presuma motivos pessoais ou que compras podem ser cortadas. Uma categoria explicar diferença observada não prova causalidade. " +
         "Cenários numéricos de economia exigem savings_scenario reduce_filtered_total, com percentual assumido explícito e resultado rotulado HIPÓTESE; nunca prometa economia nem faça aritmética financeira livre. " +
         "Sem base ou com dados não confiáveis, admita a limitação e não invente números. Distinga ausência de registros, informação desconhecida e ferramenta não suportada. " +
+        "Se faltar ferramenta para o pedido, diga que não tem uma ferramenta disponível para concluí-lo, descreva o que consegue consultar e dê um exemplo de novo /ai compatível. Não invente chamadas de ferramentas. " +
         "É permitido consultar sucessivamente e escolher períodos em perguntas amplas, investigando mais histórico se necessário e informando quais usou; falta de datas não impede responder. " +
         "Este mês e mês passado significam ciclos financeiros de 15 a 14. Última semana são os sete dias completos anteriores a hoje. " +
         "Mês de calendário explicitamente solicitado deve ser respeitado; sem ano, use o ano local da mensagem. " +

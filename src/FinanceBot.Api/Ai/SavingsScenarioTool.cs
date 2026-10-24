@@ -31,7 +31,7 @@ public static class SavingsScenarioTool
     {
         ValidateFields(args, "period", "category", "description", "minimum_amount", "maximum_amount", "operation", "reduction_percent");
         FinancialToolFilter parsed = ParseFilter(args, reference);
-        if (RequiredString(args, "operation") != "reduce_filtered_total") throw new InvalidDataException("Unsupported scenario operation.");
+        if (RequiredString(args, "operation") != "reduce_filtered_total") throw FinancialToolValidation.Create(FinancialToolError.UnsupportedOperation, "operation");
         double percent = OptionalAmount(args, "reduction_percent") ?? throw new InvalidDataException("Missing reduction percent.");
         if (percent > 100) throw new InvalidDataException("Invalid reduction percent.");
         ExpenseSummary summary = await repository.SummarizeAsync(parsed.Filter, cancellationToken).WaitAsync(cancellationToken);

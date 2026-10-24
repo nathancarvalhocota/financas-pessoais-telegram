@@ -264,7 +264,8 @@ Exemplo de diagnóstico sem chave: `reason: missing_api_key; detail: Gemini API 
 | `missing_api_key` | `Ai:ApiKey` / `Ai__ApiKey` ausente ou em branco; não houve chamada Gemini |
 | `provider_http_error` | Falha HTTP ou transporte Gemini; `StatusCode` distingue respostas como 400, 403, 404, 429 e 503. Sem resposta HTTP, o status fica nulo |
 | `invalid_provider_response` / `invalid_json` | Resposta fora do protocolo, orçamento de payload excedido ou JSON inválido |
-| `invalid_tool_arguments` | Ferramenta financeira ou argumentos rejeitados |
+| `invalid_tool_arguments` | Parâmetros de ferramenta rejeitados; a resposta orienta reformular períodos e filtros |
+| `tool_unavailable` | Ferramenta ou operação indisponível; resposta operacional descreve capacidades e exemplos aceitos |
 | `invalid_final_answer` | Resposta final vazia ou com comprimento incompatível |
 | `deadline_exceeded` / `application_stopping` / `operation_cancelled` | Prazo total esgotado, encerramento da API ou cancelamento de operação |
 | `database_error` | Exceção do provedor de banco durante uma operação |
@@ -272,6 +273,8 @@ Exemplo de diagnóstico sem chave: `reason: missing_api_key; detail: Gemini API 
 | `unexpected_error` | Falha não classificada; use a etapa e o tipo de exceção para investigar |
 
 As descrições de diagnóstico são fixas e controladas pela aplicação: o log não inclui mensagens/objetos de exceção, perguntas, dados financeiros, respostas, credenciais ou corpos Gemini. Um status HTTP indica a classe da falha, sem expor o corpo do provedor ou garantir seu motivo específico. `processed` não comprova entrega ao Telegram; falhas HTTP que o sender registra sem lançar continuam nos logs do próprio sender. O cliente Gemini remove loggers HTTP automáticos inclusive em Trace; não habilite logs de corpos ou credenciais em componentes externos.
+
+Rejeições de ferramentas também informam `ToolName` (somente catálogo conhecido, ou `unsupported`), `ValidationCode` e `ValidationField` quando identificados. Exemplos: `UnsupportedPeriod` com campo `kind`, `InvalidField` com campo `offset`, ou `MissingComparisonPeriod` com campo `previous_period`. Esses códigos distinguem erros sem registrar nomes arbitrários, valores dos argumentos ou datas financeiras. Campos fora da lista controlada aparecem sem nome. O evento antigo com apenas `invalid_tool_arguments` não permite determinar retrospectivamente qual argumento foi rejeitado. A resposta operacional diferencia ferramenta indisponível de parâmetros inválidos, sem nova chamada ao modelo.
 
 Mensagens de inicialização do PostgreSQL, isoladamente, não identificam a causa do reinício. Correlacione os horários com os deployments e eventos do serviço antes de atribuí-las a cold start. A mensagem de que o diretório já contém um banco indica reutilização dos dados existentes.
 

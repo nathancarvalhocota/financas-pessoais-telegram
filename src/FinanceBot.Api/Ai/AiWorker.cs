@@ -7,6 +7,8 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
     IOptions<AiOptions> options, ILogger<AiWorker> logger) : BackgroundService
 {
     public const string FailureMessage = "Não foi possível concluir esta análise. Tente novamente com um novo /ai.";
+    public const string UnavailableToolMessage = "Não tenho uma ferramenta disponível para responder a essa solicitação. Posso consultar despesas registradas, totais, categorias, médias e comparar períodos.\n\nEx.: /ai Quanto gastei neste mês?\nEx.: /ai Compare o ciclo passado com o anterior a ele.\nUse /info para ver os comandos disponíveis.";
+    public const string InvalidArgumentsMessage = "Não consegui interpretar os parâmetros desta consulta. Envie um novo /ai com os períodos e filtros explícitos.\n\nEx.: /ai Compare o ciclo passado com o anterior a ele.\nOu informe datas, por exemplo: /ai Compare 15/09/2026 a 14/10/2026 com 15/08/2026 a 14/09/2026.\nPara filtrar, use uma categoria existente, como Mercado.";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -56,8 +58,10 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
                 {
                     await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                     EnsureRemaining(work, token);
+                    string notice = failure.Reason == "tool_unavailable" ? UnavailableToolMessage
+                        : failure.Reason == "invalid_tool_arguments" ? InvalidArgumentsMessage : FailureMessage;
                     await scope.ServiceProvider.GetRequiredService<TelegramMessageSender>()
-                        .SendMessageAsync(work.ChatId, FailureMessage, token).WaitAsync(token);
+                        .SendMessageAsync(work.ChatId, notice, token).WaitAsync(token);
                 }
                 catch (Exception sendException)
                 {
@@ -82,6 +86,7 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
 
     private static FailureDetails DescribeFailure(Exception exception, string stage, bool stopping, bool expired)
     {
+        var validation = FinancialToolValidation.Describe(exception);
         // Only application-owned descriptions are logged; exception messages and bodies may contain private data.
         (string reason, string detail) = exception switch
         {
@@ -102,22 +107,26 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
             HttpRequestException => ("http_error", "An external HTTP request failed; check the status code."),
             System.Text.Json.JsonException => ("invalid_json", "A JSON payload could not be processed."),
             InvalidDataException when stage == "finalAnswer" => ("invalid_final_answer", "The final answer is empty or exceeds the allowed length."),
-            InvalidDataException when stage == "financialTool" => ("invalid_tool_arguments", "A financial tool name or its arguments were rejected."),
+            InvalidDataException when stage == "financialTool" && validation.Unavailable => ("tool_unavailable", validation.Detail!),
+            InvalidDataException when stage == "financialTool" => ("invalid_tool_arguments", validation.Detail ?? "A financial tool name or its arguments were rejected."),
             InvalidDataException => ("invalid_provider_response", "The provider response violated the protocol or payload limits."),
             System.Data.Common.DbException => ("database_error", "A database operation failed."),
             _ => ("unexpected_error", "An unexpected application error occurred; check the failure stage and exception type.")
         };
         return new FailureDetails(stage, reason, detail, exception.GetType().Name,
-            exception is HttpRequestException httpException ? (int?)httpException.StatusCode : null);
+            exception is HttpRequestException httpException ? (int?)httpException.StatusCode : null,
+            validation.ToolName, validation.Code, validation.Field);
     }
 
     private void LogCompleted(AiWork work, string outcome, string stage, FailureDetails? failure,
         string? noticeExceptionType = null, int? noticeStatusCode = null) => logger.Log(
         outcome == "failed" ? LogLevel.Error : outcome is "cancelled" or "expired" ? LogLevel.Warning : LogLevel.Information,
         new EventId(1200, "AiQueryCompleted"),
-        "AI query processing completed. Duration ms: {DurationMs}; outcome: {Outcome}; stage: {Stage}; failure stage: {FailureStage}; reason: {FailureReason}; detail: {FailureDetail}; exception type: {ExceptionType}; status: {StatusCode}; notice exception type: {NoticeExceptionType}; notice status: {NoticeStatusCode}.",
+        "AI query processing completed. Duration ms: {DurationMs}; outcome: {Outcome}; stage: {Stage}; failure stage: {FailureStage}; reason: {FailureReason}; detail: {FailureDetail}; tool: {ToolName}; validation: {ValidationCode}; field: {ValidationField}; exception type: {ExceptionType}; status: {StatusCode}; notice exception type: {NoticeExceptionType}; notice status: {NoticeStatusCode}.",
         time.GetElapsedTime(work.AcceptedTimestamp).TotalMilliseconds, outcome, stage,
-        failure?.Stage, failure?.Reason, failure?.Detail, failure?.ExceptionType, failure?.StatusCode, noticeExceptionType, noticeStatusCode);
+        failure?.Stage, failure?.Reason, failure?.Detail, failure?.ToolName, failure?.ValidationCode, failure?.ValidationField,
+        failure?.ExceptionType, failure?.StatusCode, noticeExceptionType, noticeStatusCode);
 
-    private sealed record FailureDetails(string Stage, string Reason, string Detail, string? ExceptionType, int? StatusCode);
+    private sealed record FailureDetails(string Stage, string Reason, string Detail, string? ExceptionType, int? StatusCode,
+        string? ToolName = null, string? ValidationCode = null, string? ValidationField = null);
 }

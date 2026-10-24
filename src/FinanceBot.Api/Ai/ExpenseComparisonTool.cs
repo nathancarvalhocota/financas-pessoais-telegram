@@ -29,6 +29,7 @@ public static class ExpenseComparisonTool
             description = "Compara totais e contribuições de TODAS as categorias, preservando aumentos e reduções. Somente leitura. " +
                 "Sem períodos: ciclo atual até a referência versus anterior COMPLETO, sem alinhar dias/horários. " +
                 "Para comparação explícita informe ambos current_period e previous_period. Mesmos filtros nos dois. " +
+                "Para o ciclo passado versus o anterior a ele: current_period billing_cycle offset -1 e previous_period billing_cycle offset -2. current_period é o primeiro período comparado, não necessariamente o ciclo em andamento. " +
                 "Retorna totais, contagens, cobertura, duração efetiva em horas e dias de calendário, diferença atual menos anterior, variação percentual sobre anterior positivo. " +
                 "Não normaliza totais; normalized_metric só quando solicitada: média diária, por despesa ou por dia com registros, com denominadores explícitos. " +
                 "Contribuições assinadas são diferenças por categoria e pontos percentuais sobre o total anterior positivo. Não provam motivos pessoais. " +
@@ -49,7 +50,8 @@ public static class ExpenseComparisonTool
         if (ids.Length > 0 && expenseRepository is null) throw new InvalidOperationException("Expense repository missing.");
         bool explicitCurrent = args.TryGetProperty("current_period", out JsonElement currentPeriod);
         bool explicitPrevious = args.TryGetProperty("previous_period", out JsonElement previousPeriod);
-        if (explicitCurrent != explicitPrevious) throw new InvalidDataException("Both comparison periods are required.");
+        if (explicitCurrent != explicitPrevious) throw FinancialToolValidation.Create(FinancialToolError.MissingComparisonPeriod,
+            explicitCurrent ? "previous_period" : "current_period");
         string? metric = args.TryGetProperty("normalized_metric", out _) ? RequiredString(args, "normalized_metric") : null;
         if (metric is not (null or "daily" or "per_expense" or "active_day")) throw new InvalidDataException("Invalid normalized metric.");
         FinancialToolFilter current = ComparisonFilter(args, explicitCurrent ? currentPeriod : JsonSerializer.SerializeToElement(new { kind = "current_cycle" }), reference);

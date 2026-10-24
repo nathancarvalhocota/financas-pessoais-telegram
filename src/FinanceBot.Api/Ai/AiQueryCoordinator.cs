@@ -37,7 +37,16 @@ public sealed class AiQueryCoordinator(IGeminiClient gemini, FinancialTools tool
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 reportStage?.Invoke("financialTool");
-                JsonElement result = await tools.ExecuteAsync(call, reference, cancellationToken).WaitAsync(cancellationToken);
+                JsonElement result;
+                try
+                {
+                    result = await tools.ExecuteAsync(call, reference, cancellationToken).WaitAsync(cancellationToken);
+                }
+                catch (InvalidDataException exception)
+                {
+                    FinancialToolValidation.IdentifyTool(exception, call.Name);
+                    throw;
+                }
                 var functionResponse = new Dictionary<string, object> { ["name"] = call.Name, ["response"] = result };
                 if (call.Id is { } id) functionResponse["id"] = id;
                 responses.Add(new { functionResponse });

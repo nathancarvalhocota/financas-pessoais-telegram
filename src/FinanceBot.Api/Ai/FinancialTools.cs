@@ -19,6 +19,7 @@ public sealed class FinancialTools(IExpenseSummaryRepository repository, IExpens
         name = Name,
         description = "Soma e conta TODAS as despesas filtradas no banco, sem paginação. Somente leitura. " +
             "Este mês = current_cycle; mês passado = previous_cycle; última semana = last_week (7 dias completos anteriores). " +
+            "Para qualquer ciclo relativo use billing_cycle com offset inteiro: 0 atual, -1 passado, -2 anterior ao passado. A aplicação resolve as datas. " +
             "Mês explicitamente do calendário = calendar_month; ano omitido usa o ano local da mensagem. " +
             "date_range usa start/end inclusivos YYYY-MM-DD. all_history consulta todo o histórico até a referência. " +
             "Filtros opcionais: categoria existente, descrição contendo texto literal (sensível a maiúsculas), valores inclusivos. " +
@@ -38,7 +39,8 @@ public sealed class FinancialTools(IExpenseSummaryRepository repository, IExpens
                     type = "OBJECT",
                     properties = new Dictionary<string, object>
                     {
-                        ["kind"] = new { type = "STRING", @enum = new[] { "current_cycle", "previous_cycle", "calendar_month", "date_range", "last_week", "all_history" } },
+                        ["kind"] = new { type = "STRING", @enum = new[] { "current_cycle", "previous_cycle", "billing_cycle", "calendar_month", "date_range", "last_week", "all_history" } },
+                        ["offset"] = new { type = "INTEGER", description = "Obrigatório e exclusivo de billing_cycle: 0 atual, -1 passado, -2 anterior ao passado; relativo ao ciclo da mensagem. Não usar junto de current_cycle ou previous_cycle." },
                         ["month"] = new { type = "INTEGER", minimum = 1, maximum = 12 },
                         ["year"] = new { type = "INTEGER", minimum = 1, maximum = 9998 },
                         ["start"] = new { type = "STRING", description = "YYYY-MM-DD, inclusivo" },
@@ -67,7 +69,7 @@ public sealed class FinancialTools(IExpenseSummaryRepository repository, IExpens
             return await SavingsScenarioTool.ExecuteAsync(repository, call.Arguments, reference, cancellationToken);
         if (call.Name == CategoryLimitsTool.Name)
             return await CategoryLimitsTool.ExecuteAsync(limitRepository ?? throw new InvalidOperationException("Limit repository missing."), call.Arguments, cancellationToken);
-        if (call.Name != Name) throw new InvalidDataException("Unsupported financial tool.");
+        if (call.Name != Name) throw FinancialToolValidation.Create(FinancialToolError.UnsupportedTool);
         JsonElement args = call.Arguments;
         ValidateFields(args, "period", "category", "description", "minimum_amount", "maximum_amount", "group_by", "average");
         FinancialToolFilter parsed = FinancialToolArguments.ParseFilter(args, reference);
