@@ -3,6 +3,7 @@ using FinanceBot.Api.Commands.Handlers;
 using FinanceBot.Api.Configuration;
 using FinanceBot.Api.Endpoints;
 using FinanceBot.Api.Messaging;
+using FinanceBot.Api.Ai;
 using FinanceBot.Infrastructure.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -12,12 +13,15 @@ builder.Services.AddScoped<RegisterExpenseCommandHandler>();
 builder.Services.AddScoped<ListExpensesCommandHandler>();
 builder.Services.AddScoped<DeleteExpenseCommandHandler>();
 builder.Services.AddScoped<CategoryLimitCommandHandler>();
+builder.Services.AddScoped<ModelSelectionCommandHandler>();
 builder.Services.AddScoped<TelegramCommandRouter>(serviceProvider => new TelegramCommandRouter(
     serviceProvider.GetRequiredService<RegisterExpenseCommandHandler>(),
     serviceProvider.GetRequiredService<ListExpensesCommandHandler>(),
     serviceProvider.GetRequiredService<DeleteExpenseCommandHandler>(),
-    serviceProvider.GetRequiredService<CategoryLimitCommandHandler>()));
+    serviceProvider.GetRequiredService<CategoryLimitCommandHandler>(),
+    serviceProvider.GetRequiredService<ModelSelectionCommandHandler>()));
 builder.Services.AddTelegramMessaging(builder.Configuration);
+builder.Services.AddAiQueries(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 
 WebApplication app = builder.Build();

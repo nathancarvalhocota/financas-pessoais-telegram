@@ -8,12 +8,14 @@ using FinanceBot.Api.Messaging;
 using FinanceBot.Domain.Categories;
 using FinanceBot.Domain.CategoryLimits;
 using FinanceBot.Domain.Expenses;
+using FinanceBot.Domain.Models;
 using FinanceBot.Infrastructure.Persistence;
 using FinanceBot.IntegrationTests.Support;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -24,7 +26,7 @@ using Xunit;
 
 namespace FinanceBot.IntegrationTests.Api;
 
-public sealed class TelegramWebhookEndpointTests
+public sealed partial class TelegramWebhookEndpointTests
 {
     [Theory]
     [InlineData("/listar", "15/04 a 14/05", "", true)]
@@ -762,11 +764,15 @@ public sealed class TelegramWebhookEndpointTests
 
     private sealed class FinanceBotApiFactory : WebApplicationFactory<Program>
     {
+        private static readonly InMemoryDatabaseRoot SharedDatabaseRoot = new();
         public const string Secret = "test-webhook-secret-identifiable";
         public KeyValuePair<string, string?>? InvalidOption { get; init; }
         public bool RejectDatabaseResolution { get; init; }
         public bool DatabaseResolved { get; private set; }
         public bool FailCommand { get; init; }
+        public IModelSelectionRepository? ModelRepository { get; init; }
+        public Action<IServiceCollection>? AdditionalServices { get; init; }
+        public InMemoryDatabaseRoot DatabaseRoot { get; init; } = SharedDatabaseRoot;
         public CapturingLoggerProvider Logs { get; } = new();
         public ConcurrentQueue<string> RequestIds { get; } = new();
         public FinanceBotApiFactory(params long[] allowedChatIds)
@@ -777,7 +783,7 @@ public sealed class TelegramWebhookEndpointTests
 
         private IReadOnlyList<long> AllowedChatIds { get; }
 
-        private string DatabaseName { get; }
+        public string DatabaseName { get; init; }
 
         public RecordingTelegramMessageHandler RecordingTelegramMessageHandler { get; } =
             new RecordingTelegramMessageHandler();
@@ -836,7 +842,7 @@ public sealed class TelegramWebhookEndpointTests
                 services.RemoveAll<FinanceBotDbContext>();
                 services.AddDbContext<FinanceBotDbContext>(options =>
                 {
-                    options.UseInMemoryDatabase(DatabaseName);
+                    options.UseInMemoryDatabase(DatabaseName, DatabaseRoot);
                 });
                 if (RejectDatabaseResolution)
                 {
@@ -847,10 +853,13 @@ public sealed class TelegramWebhookEndpointTests
                     });
                 }
                 if (FailCommand) services.AddScoped<IExpenseRepository, FailingExpenseRepository>();
+                if (ModelRepository is not null)
+                    services.AddScoped<IModelSelectionRepository>(_ => ModelRepository);
 
                 services.RemoveAll<TelegramMessageSender>();
                 services.AddHttpClient<TelegramMessageSender>()
                     .ConfigurePrimaryHttpMessageHandler(() => RecordingTelegramMessageHandler);
+                AdditionalServices?.Invoke(services);
             });
         }
 
@@ -865,6 +874,7 @@ public sealed class TelegramWebhookEndpointTests
     {
         public bool FailTransport { get; set; }
         public HttpStatusCode ResponseStatus { get; set; } = HttpStatusCode.OK;
+        public Func<CancellationToken, Task>? BeforeResponse { get; set; }
         public List<SentTelegramMessage> SentMessages { get; } = new List<SentTelegramMessage>();
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -878,6 +888,7 @@ public sealed class TelegramWebhookEndpointTests
                 payload.GetProperty("chat_id").GetInt64(),
                 payload.GetProperty("text").GetString() ?? string.Empty);
             SentMessages.Add(sentTelegramMessage);
+            if (BeforeResponse is { } beforeResponse) await beforeResponse(cancellationToken);
             if (FailTransport)
                 throw new HttpRequestException($"{request.RequestUri} {FinanceBotApiFactory.Secret} PRIVATE_MESSAGE_IDENTIFIABLE",
                     new Exception("INNER_EXCEPTION_IDENTIFIABLE test-token-identifiable"));

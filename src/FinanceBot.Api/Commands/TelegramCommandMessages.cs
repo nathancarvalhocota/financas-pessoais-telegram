@@ -6,6 +6,8 @@ internal static class TelegramCommandMessages
 
     public const string UnknownCommand = "Comando não reconhecido. Use /info para ver os comandos disponíveis.";
 
+    public const string AiUsage = "Uso correto: /ai <pergunta>. Exemplo: /ai Quanto gastei neste mês?";
+
     public const string Info =
         "FinanceBot - Comandos disponíveis:\n\n" +
         "/compra <VALOR>, <DESCRICAO>, <CATEGORIA>\n" +
@@ -31,5 +33,16 @@ internal static class TelegramCommandMessages
         "/limite <CATEGORIA>\n" +
         "Consulta o limite definido e o gasto atual do mês.\n" +
         "Ex: /limite Mercado\n\n" +
+        "/ai <pergunta>\n" +
+        "Consulta despesas, totais, categorias, evolução, médias e comparações com IA; sugestões baseadas nos registros. Cada pergunta é independente.\n" +
+        "Ao comparar o ciclo atual com o anterior, usa o mesmo dia decorrido e horário nos dois.\n" +
+        "Ex: /ai Quanto gastei neste mês?\n" +
+        "Ex: /ai Quais foram minhas maiores despesas?\n" +
+        "Ex: /ai Por que gastei mais e como posso melhorar?\n" +
+        "Ex: /ai Compare o ciclo passado com o anterior a ele.\n\n" +
+        "/model [<modelo>]\n" +
+        "Consulta ou troca o modelo global para todos os chats autorizados.\n" +
+        "Sem argumentos, mostra a seleção e os modelos disponíveis.\n" +
+        "Ex: /model gemini-3.8-flash\n\n" +
         "Categorias: Educacao, Lazer, Lanches, Uber, Mercado, Moto, Compras, Outros, Estetica, Limpeza, Saude";
 }

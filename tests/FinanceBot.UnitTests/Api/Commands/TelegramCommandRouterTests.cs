@@ -4,6 +4,7 @@ using FinanceBot.Domain.CategoryLimits;
 using FinanceBot.Api.Commands;
 using FinanceBot.Api.Commands.Handlers;
 using FinanceBot.Domain.Categories;
+using FinanceBot.Domain.Models;
 using Xunit;
 
 namespace FinanceBot.UnitTests.Api.Commands;
@@ -14,7 +15,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_WithPurchaseAndUnknownCategory_ReturnsCategoryOptionsMessage()
     {
         InMemoryExpenseRepository inMemoryExpenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter telegramCommandRouter = new TelegramCommandRouter(
+        TelegramCommandRouter telegramCommandRouter = CreateRouter(
             inMemoryExpenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -33,7 +34,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_WithPurchaseMentionAndUnknownCategory_ReturnsCategoryOptionsMessage()
     {
         InMemoryExpenseRepository inMemoryExpenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter telegramCommandRouter = new TelegramCommandRouter(
+        TelegramCommandRouter telegramCommandRouter = CreateRouter(
             inMemoryExpenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -51,7 +52,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_WithLimitDefined_ReturnsConfirmationWithValue()
     {
         InMemoryCategoryLimitRepository limiteRepository = new InMemoryCategoryLimitRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new InMemoryExpenseRepository(),
             limiteRepository);
 
@@ -68,7 +69,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_WithLimitZero_RemovesLimit()
     {
         InMemoryCategoryLimitRepository limiteRepository = new InMemoryCategoryLimitRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new InMemoryExpenseRepository(),
             limiteRepository);
 
@@ -91,7 +92,7 @@ public sealed class TelegramCommandRouterTests
     [Fact]
     public async Task RouteAsync_WithLimitInvalidCategory_ReturnsError()
     {
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new InMemoryExpenseRepository(),
             new InMemoryCategoryLimitRepository());
 
@@ -109,7 +110,7 @@ public sealed class TelegramCommandRouterTests
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
         InMemoryCategoryLimitRepository limiteRepository = new InMemoryCategoryLimitRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(expenseRepository, limiteRepository);
+        TelegramCommandRouter router = CreateRouter(expenseRepository, limiteRepository);
 
         // Define limite
         await router.RouteMessageAsync("/limite Mercado 800", DateTimeOffset.UtcNow, CancellationToken.None);
@@ -130,7 +131,7 @@ public sealed class TelegramCommandRouterTests
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
         InMemoryCategoryLimitRepository limiteRepository = new InMemoryCategoryLimitRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(expenseRepository, limiteRepository);
+        TelegramCommandRouter router = CreateRouter(expenseRepository, limiteRepository);
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
@@ -154,7 +155,7 @@ public sealed class TelegramCommandRouterTests
     [Fact]
     public async Task RouteAsync_WithPurchaseWithoutLimit_DoesNotShowProgress()
     {
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new InMemoryExpenseRepository(),
             new InMemoryCategoryLimitRepository());
 
@@ -175,7 +176,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_ListInclusion_ShowsOnlyGivenCategories()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -196,7 +197,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_ListInclusionWithoutDate_UsesCurrentMonthAndFilters()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -215,7 +216,7 @@ public sealed class TelegramCommandRouterTests
     [Fact]
     public async Task RouteAsync_ListInvalidCategory_ReturnsError()
     {
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new InMemoryExpenseRepository(),
             new InMemoryCategoryLimitRepository());
 
@@ -232,7 +233,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_ListInclusionWithoutResults_ReturnsFilteredMessage()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -250,7 +251,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_ListExclusion_OmitsGivenCategories()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -270,7 +271,7 @@ public sealed class TelegramCommandRouterTests
     [Fact]
     public async Task RouteAsync_ListExclusionWithoutCategory_ReturnsError()
     {
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new InMemoryExpenseRepository(),
             new InMemoryCategoryLimitRepository());
 
@@ -286,7 +287,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_ListExclusionWithoutResults_ReturnsFilteredMessage()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -303,7 +304,7 @@ public sealed class TelegramCommandRouterTests
     [Fact]
     public async Task RouteAsync_Info_DocumentsListFilter()
     {
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new InMemoryExpenseRepository(),
             new InMemoryCategoryLimitRepository());
 
@@ -321,7 +322,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_ListWithoutFilter_KeepsHeaderAndListsAll()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -343,7 +344,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_ListWithExplicitDateRange_ReturnsOnlyPurchasesInsideInclusiveRange()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -366,7 +367,7 @@ public sealed class TelegramCommandRouterTests
     [Fact]
     public async Task RouteAsync_ListWithInvertedDateRange_ReturnsSpecificError()
     {
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new InMemoryExpenseRepository(),
             new InMemoryCategoryLimitRepository());
 
@@ -382,7 +383,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_WhenCycleTotalCrossesWarning_ReturnsAlertForAllCategories()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -408,7 +409,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_WhenCycleTotalCrossesDanger_DoesNotRepeatItOnLaterPurchases()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -427,7 +428,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_WhenCycleTotalCrossesTwoHundredPercent_ReturnsUrgentAlert()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -450,7 +451,7 @@ public sealed class TelegramCommandRouterTests
     public async Task RouteAsync_PurchaseAtElevenPmInSaoPauloOnTheFourteenth_RemainsInCurrentCycle()
     {
         InMemoryExpenseRepository expenseRepository = new InMemoryExpenseRepository();
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             expenseRepository,
             new InMemoryCategoryLimitRepository());
 
@@ -480,7 +481,7 @@ public sealed class TelegramCommandRouterTests
         DateTime endExclusiveUtc = DateTimeOffset.Parse(endExclusiveText, CultureInfo.InvariantCulture).UtcDateTime;
         InMemoryExpenseRepository repository = new InMemoryExpenseRepository();
         await SeedPeriodBoundariesAsync(repository, startUtc, endExclusiveUtc);
-        TelegramCommandRouter router = new TelegramCommandRouter(repository, new InMemoryCategoryLimitRepository());
+        TelegramCommandRouter router = CreateRouter(repository, new InMemoryCategoryLimitRepository());
 
         string response = await router.RouteMessageAsync(command, AbrilDeVinteSeis, CancellationToken.None);
 
@@ -506,7 +507,7 @@ public sealed class TelegramCommandRouterTests
         DateTime endExclusiveUtc = DateTimeOffset.Parse(endExclusiveText, CultureInfo.InvariantCulture).UtcDateTime;
         InMemoryExpenseRepository repository = new InMemoryExpenseRepository();
         await SeedPeriodBoundariesAsync(repository, startUtc, endExclusiveUtc);
-        TelegramCommandRouter router = new TelegramCommandRouter(repository, new InMemoryCategoryLimitRepository());
+        TelegramCommandRouter router = CreateRouter(repository, new InMemoryCategoryLimitRepository());
 
         string response = await router.RouteMessageAsync("/listar", DateTimeOffset.Parse(messageDateText, CultureInfo.InvariantCulture), CancellationToken.None);
 
@@ -533,7 +534,7 @@ public sealed class TelegramCommandRouterTests
         await repository.AddAsync(Assert.IsType<ExpenseCreationResult.Success>(Expense.Create(999, "Antes do ciclo anterior", Category.Mercado, previousStartUtc.AddTicks(-1))).Expense, CancellationToken.None);
         InMemoryCategoryLimitRepository limits = new InMemoryCategoryLimitRepository();
         await limits.UpsertAsync(Assert.IsType<CategoryLimitCreationResult.Success>(CategoryLimit.Create(Category.Mercado, 1000)).Limit, CancellationToken.None);
-        TelegramCommandRouter router = new TelegramCommandRouter(repository, limits);
+        TelegramCommandRouter router = CreateRouter(repository, limits);
 
         string response = await router.RouteMessageAsync("/compra 100, Nova compra, Mercado", messageDate, CancellationToken.None);
 
@@ -560,7 +561,7 @@ public sealed class TelegramCommandRouterTests
         await repository.AddAsync(Assert.IsType<ExpenseCreationResult.Success>(Expense.Create(500, "Outra categoria", Category.Uber, startUtc)).Expense, CancellationToken.None);
         InMemoryCategoryLimitRepository limits = new InMemoryCategoryLimitRepository();
         await limits.UpsertAsync(Assert.IsType<CategoryLimitCreationResult.Success>(CategoryLimit.Create(Category.Mercado, 100)).Limit, CancellationToken.None);
-        TelegramCommandRouter router = new TelegramCommandRouter(
+        TelegramCommandRouter router = CreateRouter(
             new RegisterExpenseCommandHandler(repository, limits),
             new ListExpensesCommandHandler(repository),
             new DeleteExpenseCommandHandler(repository),
@@ -580,6 +581,19 @@ public sealed class TelegramCommandRouterTests
         await repository.AddAsync(Assert.IsType<ExpenseCreationResult.Success>(Expense.Create(999, "Fim excluido", Category.Mercado, endExclusiveUtc)).Expense, CancellationToken.None);
     }
 
+    private static TelegramCommandRouter CreateRouter(IExpenseRepository expenses, ICategoryLimitRepository limits) =>
+        new(expenses, limits, new UnusedModelSelectionRepository());
+
+    private static TelegramCommandRouter CreateRouter(
+        RegisterExpenseCommandHandler register, ListExpensesCommandHandler list,
+        DeleteExpenseCommandHandler delete, CategoryLimitCommandHandler limit) =>
+        new(register, list, delete, limit, new ModelSelectionCommandHandler(new UnusedModelSelectionRepository()));
+
+    private sealed class UnusedModelSelectionRepository : IModelSelectionRepository
+    {
+        public Task<string> GetSelectedModelAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task SetSelectedModelAsync(string model, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;

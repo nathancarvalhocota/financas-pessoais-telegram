@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using FinanceBot.Api.Ai;
+using FinanceBot.Domain.Models;
 using FinanceBot.Api.Commands;
 using FinanceBot.Api.Commands.Parsing;
 using FinanceBot.Api.Configuration;
@@ -25,6 +27,9 @@ public static class TelegramWebhookEndpoint
         TelegramCommandRouter telegramCommandRouter,
         TelegramMessageSender telegramMessageSender,
         IOptions<TelegramOptions> telegramOptions,
+        AiWorkQueue aiQueue,
+        IModelSelectionRepository models,
+        TimeProvider timeProvider,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
@@ -79,12 +84,43 @@ public static class TelegramWebhookEndpoint
                 "/listar" => "/listar",
                 "/deletar" => "/deletar",
                 "/limite" => "/limite",
+                "/model" => "/model",
+                "/ai" => "/ai",
                 "/start" => "/start",
                 "/info" => "/info",
                 _ => null
             };
             stage = "command";
-            DateTimeOffset messageDateUtc = ResolveMessageDateUtc(update.Message);
+            DateTimeOffset messageDateUtc = ResolveMessageDateUtc(update.Message, timeProvider);
+
+            if (recognizedCommand == "/ai")
+            {
+                int commandEnd = receivedText.IndexOfAny(new[] { ' ', '\t', '\r', '\n' });
+                string question = commandEnd < 0 ? string.Empty : receivedText[(commandEnd + 1)..].Trim();
+                if (!string.IsNullOrWhiteSpace(question))
+                {
+                    stage = "acceptAi";
+                    AiAcceptance acceptance = await aiQueue.AcceptAsync(update.UpdateId, targetChatId, question,
+                        messageDateUtc, models, cancellationToken);
+                    if (acceptance != AiAcceptance.Full)
+                    {
+                        outcome = acceptance == AiAcceptance.Accepted ? "accepted" : "ignored";
+                        return Results.Ok();
+                    }
+                    stage = "sendMessage";
+                    try
+                    {
+                        await telegramMessageSender.SendMessageAsync(targetChatId, AiWorker.FailureMessage, cancellationToken);
+                    }
+                    catch (Exception exception)
+                    {
+                        logger.LogError("Failed to send AI queue notice. Stage: {Stage}; exception type: {ExceptionType}; status: {StatusCode}.",
+                            stage, exception.GetType().Name,
+                            exception is HttpRequestException httpException ? (int?)httpException.StatusCode : null);
+                    }
+                    return Results.Ok();
+                }
+            }
 
             string responseText = await telegramCommandRouter.RouteMessageAsync(
                 receivedText,
@@ -138,13 +174,13 @@ public static class TelegramWebhookEndpoint
         }
     }
 
-    private static DateTimeOffset ResolveMessageDateUtc(TelegramMessageRequest messageRequest)
+    private static DateTimeOffset ResolveMessageDateUtc(TelegramMessageRequest messageRequest, TimeProvider timeProvider)
     {
         if (messageRequest.Date.HasValue)
         {
             return DateTimeOffset.FromUnixTimeSeconds(messageRequest.Date.Value);
         }
 
-        return DateTimeOffset.UtcNow;
+        return timeProvider.GetUtcNow();
     }
 }

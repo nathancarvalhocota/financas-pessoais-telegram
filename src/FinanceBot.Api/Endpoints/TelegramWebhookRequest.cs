@@ -4,6 +4,9 @@ namespace FinanceBot.Api.Endpoints;
 
 public sealed class TelegramWebhookRequest
 {
+    [JsonPropertyName("update_id")]
+    public long? UpdateId { get; init; }
+
     [JsonPropertyName("message")]
     public TelegramMessageRequest? Message { get; init; }
 }

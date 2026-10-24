@@ -22,6 +22,32 @@ namespace FinanceBot.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("FinanceBot.Domain.Models.ModelSelection", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("model");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("model_selection", (string)null, t =>
+                    {
+                        t.HasCheckConstraint("CK_model_selection_global", "id = 1");
+                    });
+
+                    b.HasData(new
+                    {
+                        Id = 1,
+                        Model = "gemini-3.8-flash"
+                    });
+                });
+
             modelBuilder.Entity("FinanceBot.Domain.Expenses.Expense", b =>
                 {
                     b.Property<int>("Id")
