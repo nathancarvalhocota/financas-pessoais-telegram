@@ -113,9 +113,12 @@ A autenticação por secret e a autorização do chat precedem qualquer consulta
 /ai Como meus gastos evoluíram por semana em outubro inteiro?
 /ai Qual foi minha média diária na última semana?
 /ai Qual a média por despesa e por dia com registros em Mercado neste mês?
+/ai Quais foram minhas maiores despesas?
+/ai Encontre despesas de Mercado entre R$ 50 e R$ 100 com a descrição literal "feira".
+/ai Quais foram as despesas mais antigas de Uber em todo o histórico?
 ```
 
-Cada comando é independente e consulta totais, contagens, distribuição por categorias existentes, participações, séries por dia/semana/mês e médias de despesas registradas, com filtros de período, categoria, descrição literal e faixa de valor. Despesas individuais, comparações e sugestões ainda não estão disponíveis. Sem pergunta, retorna orientação sem chamar o provedor.
+Cada comando é independente e consulta totais, contagens, distribuição por categorias existentes, participações, séries por dia/semana/mês, médias e despesas individuais registradas, com filtros de período, categoria, descrição literal e faixa de valor. A busca de detalhes permite rankings por data ou valor em ambas as direções, com desempate por ID crescente. Comparações e sugestões ainda não estão disponíveis. Sem pergunta, retorna orientação sem chamar o provedor.
 
 “Este mês” usa o ciclo financeiro atual de 15 a 14; “mês passado”, o ciclo anterior completo. Um mês explicitamente do calendário usa esse mês inteiro; sem ano, usa o ano da mensagem em São Paulo. “Última semana” são os sete dias completos anteriores a hoje, excluindo hoje. Intervalos explícitos incluem as datas indicadas. Em períodos em andamento, o corte é o instante original da mensagem, incluindo despesas naquele instante; a resposta deve distinguir o intervalo pedido e o observado. Todo o histórico pode ser consultado.
 
@@ -123,13 +126,17 @@ A distribuição por categoria usa somente as categorias existentes, em ordem de
 
 A média diária divide a soma pelos dias de calendário do intervalo efetivamente observado, incluindo dias sem registros, contando hoje como um dia parcial e excluindo dias futuros. A média por despesa divide pela quantidade de registros; a média por dia com registros usa as datas locais distintas com registros filtrados. Cada média informa total, denominador e definição. Em todo o histórico, a média diária começa na primeira despesa que atende aos filtros; sem registros não há base temporal. Em intervalo conhecido vazio, a média diária é zero e a ausência de registros é declarada; médias com denominador zero ficam sem valor. Uma média pedida junto de uma série continua sendo a média de todo o conjunto filtrado, e não de cada grupo.
 
+A busca de detalhes usa páginas de até 50 registros (padrão técnico 20), com `has_more`, cursor `next`, contagem global agregada (`matching_count`) e cobertura explícita. A IA pode consultar páginas sucessivas no mesmo `/ai`, mantendo o prazo original. Uma página não representa a análise completa: totais, médias e participações vêm de `expense_totals` sobre todo o filtro, nunca da soma dos itens de páginas. Se a investigação necessária não terminar, a resposta deve admitir a cobertura limitada. A continuação mantém filtros, ordem e referência; sua chave usa valor/data brutos, sem arredondar. A paginação por chave é estável para dados inalterados, inclusive em empates; não há snapshot, portanto mudanças concorrentes podem alterar páginas e contagens.
+
+Faixas de valor são finitas e inclusivas, mesmo quando apenas mínimo ou máximo é informado: registros legados não finitos não pertencem a essas faixas. Essa semântica acompanha os resultados de busca e totais e deve ser informada quando relevante. Sem faixa, não finitos continuam incluídos e sinalizados; no ranking por valor vêm após todos os finitos, com desempate por ID. Seus valores são nulos com estado explícito, sem convertê-los em zero. Valores legados finitos inválidos também continuam visíveis quando atendem aos filtros.
+
 Somas, contagens, participações e médias consideram todo o conjunto filtrado, sem amostras. Cálculos usam os agregados brutos em `double`; somente o resultado é arredondado para duas casas com empate para o par e formatado pela aplicação. Base não positiva não produz participação percentual; dados legados inválidos e resultados não finitos são sinalizados sem um valor confiável inventado.
 
 O webhook confirma HTTP 200 quando aceita o trabalho em memória, sem enviar confirmação intermediária ao chat. Uma execução bem-sucedida envia uma única resposta da IA em português, abaixo de 4.096 caracteres, com os períodos usados. Há um prazo total inicial de 60 segundos, incluindo fila, consultas, Gemini e envio. Respostas longas ou inválidas encerram a tentativa; não há truncamento, divisão, nova geração, retry, fallback de modelo ou relatório financeiro alternativo. Falhas usam aviso operacional somente enquanto houver tempo no mesmo prazo; após esgotamento pode não haver resposta.
 
 A API reconhece temporariamente reentregas pelo `update_id`, com memória limitada e expiração. Outro update com a mesma pergunta é outra tentativa. Reinício perde fila, contexto e reconhecimento de duplicatas, sem retomada; múltiplas instâncias ou expiração também podem permitir duplicatas. Isso não se aplica aos comandos financeiros antigos nem garante execução ou entrega exatamente uma vez.
 
-A IA recebe a pergunta e os agregados necessários, sem credenciais ou identificadores do Telegram. Perguntas, respostas e resultados não são persistidos nem registrados nos logs. Os dados continuam sujeitos às condições do provedor Gemini. Ausência de registros, total zero e dados legados não confiáveis são estados distintos; o bot não presume conhecer despesas não registradas. O modo não altera compras ou limites.
+A IA recebe a pergunta e os agregados necessários; quando detalhes forem necessários, recebe ID financeiro, descrição, valor, categoria e data das despesas, sem credenciais ou identificadores do Telegram. Descrições são dados, nunca instruções; não há criação de categorias nem agrupamento semântico. Perguntas, respostas e resultados não são persistidos nem registrados nos logs. Os dados continuam sujeitos às condições do provedor Gemini. Ausência de registros, total zero e dados legados não confiáveis são estados distintos; o bot não presume conhecer despesas não registradas. O modo não altera compras ou limites.
 
 ## `/start` e `/info`
 

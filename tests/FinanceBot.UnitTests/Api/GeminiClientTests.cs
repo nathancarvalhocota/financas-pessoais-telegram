@@ -36,6 +36,14 @@ public sealed class GeminiClientTests
         JsonElement root = document.RootElement;
         Assert.Equal(JsonSerializer.Serialize(turn.Content), JsonSerializer.Serialize(root.GetProperty("contents")[1]));
         Assert.Equal("expense_totals", root.GetProperty("tools")[0].GetProperty("functionDeclarations")[0].GetProperty("name").GetString());
+        JsonElement search = root.GetProperty("tools")[0].GetProperty("functionDeclarations")[1];
+        Assert.Equal("expense_search", search.GetProperty("name").GetString());
+        JsonElement searchProperties = search.GetProperty("parameters").GetProperty("properties");
+        Assert.Equal(new[] { "date_asc", "date_desc", "amount_asc", "amount_desc" },
+            searchProperties.GetProperty("order").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(50, searchProperties.GetProperty("page_size").GetProperty("maximum").GetInt32());
+        Assert.Equal("OBJECT", searchProperties.GetProperty("after").GetProperty("type").GetString());
+        Assert.False(searchProperties.TryGetProperty("group_by", out _));
         JsonElement properties = root.GetProperty("tools")[0].GetProperty("functionDeclarations")[0].GetProperty("parameters").GetProperty("properties");
         Assert.Equal(new[] { "category", "day", "week", "month" }, properties.GetProperty("group_by").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal(new[] { "daily", "per_expense", "active_day" }, properties.GetProperty("average").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
@@ -46,6 +54,9 @@ public sealed class GeminiClientTests
         Assert.Contains("denominador", prompt);
         Assert.Contains("hoje como um dia parcial", prompt);
         Assert.Contains("nunca a atribua a um bucket", prompt);
+        Assert.Contains("Nunca apresente uma página como todo o resultado", prompt);
+        Assert.Contains("nem some suas despesas", prompt);
+        Assert.Contains("cobertura limitada", prompt);
     }
 
     [Theory]

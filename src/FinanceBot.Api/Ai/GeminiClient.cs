@@ -15,7 +15,14 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
         "A média devolvida é do conjunto inteiro filtrado, mesmo junto de group_by; nunca a atribua a um bucket. Informe total, denominador e definição. " +
         "A média diária inclui dias sem registros, hoje como um dia parcial e exclui dias futuros. all_history começa no primeiro registro filtrado real; vazio não tem base diária. " +
         "Informe buckets parciais e que buckets omitidos têm zero registros, sem inferir gastos reais. Use participações e valores formatados já calculados; não some grupos nem arredonde outra vez. " +
-        "Sem base ou com dados não confiáveis, admita a limitação e não invente números. Detalhes individuais, comparações e sugestões ainda não são suportados. " +
+        "Use expense_search quando precisar de despesas individuais, maiores gastos ou detalhes filtrados por período, categoria, trecho literal e faixa de valor. " +
+        "Prefira expense_totals quando agregados bastarem. expense_search ordena por data ou valor com desempate por ID e devolve uma página. " +
+        "Leia has_more, next e coverage; copie next para after mantendo os mesmos filtros e ordem quando precisar continuar. " +
+        "Nunca apresente uma página como todo o resultado nem some suas despesas: totais gerais vêm de expense_totals com os mesmos filtros. " +
+        "Se não concluir a investigação necessária, explicite a cobertura limitada. Contagens e páginas não têm snapshot sob alterações concorrentes. " +
+        "Valores legados não finitos ficam no fim dos rankings e têm amount null; não os trate como zero nem como despesas válidas. " +
+        "Faixas de valor incluem apenas valores finitos, mesmo com um único limite; informe essa limitação quando relevante. Sem faixa, não finitos permanecem visíveis. " +
+        "Sem base ou com dados não confiáveis, admita a limitação e não invente números. Comparações e sugestões ainda não são suportadas. " +
         "É permitido consultar sucessivamente e escolher períodos em perguntas amplas, informando quais usou. " +
         "Este mês e mês passado significam ciclos financeiros de 15 a 14. Última semana são os sete dias completos anteriores a hoje. " +
         "Mês de calendário explicitamente solicitado deve ser respeitado; sem ano, use o ano local da mensagem. " +
@@ -38,7 +45,7 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
         {
             systemInstruction = new { parts = new[] { new { text = Instructions } } },
             contents,
-            tools = new[] { new { functionDeclarations = new[] { FinancialTools.Declaration } } },
+            tools = new[] { new { functionDeclarations = new[] { FinancialTools.Declaration, ExpenseSearchTool.Declaration } } },
             toolConfig = new { functionCallingConfig = new { mode = "AUTO" } },
             generationConfig = new { candidateCount = 1, maxOutputTokens = 2048 }
         });

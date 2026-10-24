@@ -64,7 +64,7 @@ public sealed class ExpenseSummaryRepository(FinanceBotDbContext context) : IExp
                 || !validCategories.Contains(item.Expense.Category) || string.IsNullOrWhiteSpace(item.Expense.Description))));
     }
 
-    private static IQueryable<Expense> Filter(FinanceBotDbContext context, ExpenseSummaryFilter filter)
+    internal static IQueryable<Expense> Filter(FinanceBotDbContext context, ExpenseSummaryFilter filter)
     {
         IQueryable<Expense> expenses = context.Expenses.AsNoTracking();
         if (filter.StartUtc is { } start) expenses = expenses.Where(expense => expense.DateUtc >= start);
@@ -73,6 +73,9 @@ public sealed class ExpenseSummaryRepository(FinanceBotDbContext context) : IExp
             : expenses.Where(expense => expense.DateUtc < filter.EndUtc);
         if (filter.Category is { } category) expenses = expenses.Where(expense => expense.Category == category);
         if (filter.Description is { } description) expenses = expenses.Where(expense => expense.Description.Contains(description));
+        // Non-finite values cannot belong to a finite amount range; PostgreSQL orders NaN above finite numbers.
+        if (filter.MinimumAmount is not null || filter.MaximumAmount is not null)
+            expenses = expenses.Where(expense => expense.Amount >= double.MinValue && expense.Amount <= double.MaxValue);
         if (filter.MinimumAmount is { } minimum) expenses = expenses.Where(expense => expense.Amount >= minimum);
         if (filter.MaximumAmount is { } maximum) expenses = expenses.Where(expense => expense.Amount <= maximum);
 

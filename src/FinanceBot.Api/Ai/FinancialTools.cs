@@ -2,13 +2,13 @@ using System.Globalization;
 using System.Text.Json;
 using FinanceBot.Api.Commands;
 using FinanceBot.Api.Commands.Formatting;
-using FinanceBot.Domain.Billing;
 using FinanceBot.Domain.Categories;
 using FinanceBot.Domain.Expenses;
+using static FinanceBot.Api.Ai.FinancialToolArguments;
 
 namespace FinanceBot.Api.Ai;
 
-public sealed class FinancialTools(IExpenseSummaryRepository repository)
+public sealed class FinancialTools(IExpenseSummaryRepository repository, IExpenseSearchRepository? searchRepository = null)
 {
     public const string Name = "expense_totals";
 
@@ -57,31 +57,23 @@ public sealed class FinancialTools(IExpenseSummaryRepository repository)
 
     public async Task<JsonElement> ExecuteAsync(GeminiFunctionCall call, DateTimeOffset reference, CancellationToken cancellationToken)
     {
+        if (call.Name == ExpenseSearchTool.Name)
+            return await ExpenseSearchTool.ExecuteAsync(searchRepository ?? throw new InvalidOperationException("Search repository missing."), call.Arguments, reference, cancellationToken);
         if (call.Name != Name) throw new InvalidDataException("Unsupported financial tool.");
         JsonElement args = call.Arguments;
         ValidateFields(args, "period", "category", "description", "minimum_amount", "maximum_amount", "group_by", "average");
-        if (!args.TryGetProperty("period", out JsonElement period)) throw new InvalidDataException("Missing period.");
-        ValidateFields(period, "kind", "month", "year", "start", "end");
-        string kind = RequiredString(period, "kind");
-        DateOnly today = DateTimeConverter.GetBusinessDate(reference.UtcDateTime);
-        (DateOnly? start, DateOnly? end) = ResolveDates(period, kind, today);
-        DateTime? startUtc = start is { } first ? DateTimeConverter.GetUtcDate(first) : null;
-        DateTime? requestedEndUtc = end is { } last ? DateTimeConverter.GetUtcDate(last.AddDays(1)) : null;
-        bool ongoing = requestedEndUtc is null || reference.UtcDateTime < requestedEndUtc;
-        DateTime effectiveEnd = ongoing ? reference.UtcDateTime : requestedEndUtc!.Value;
-
-        Category? category = null;
-        if (args.TryGetProperty("category", out _))
-        {
-            string name = RequiredString(args, "category");
-            category = CategoryCatalog.GetAll().Cast<Category?>()
-                .SingleOrDefault(value => CategoryCatalog.GetDisplayName(value!.Value) == name);
-            if (category is null) throw new InvalidDataException("Invalid category.");
-        }
-        string? description = args.TryGetProperty("description", out _) ? RequiredString(args, "description") : null;
-        double? minimum = OptionalAmount(args, "minimum_amount");
-        double? maximum = OptionalAmount(args, "maximum_amount");
-        if (minimum > maximum) throw new InvalidDataException("Invalid amount range.");
+        FinancialToolFilter parsed = FinancialToolArguments.ParseFilter(args, reference);
+        ExpenseSummaryFilter filter = parsed.Filter;
+        DateOnly? start = parsed.Start;
+        DateOnly? end = parsed.End;
+        DateOnly today = parsed.Today;
+        DateTime? startUtc = filter.StartUtc;
+        DateTime effectiveEnd = filter.EndUtc;
+        bool ongoing = filter.IncludeEnd;
+        Category? category = filter.Category;
+        string? description = filter.Description;
+        double? minimum = filter.MinimumAmount;
+        double? maximum = filter.MaximumAmount;
         ExpenseGrouping? grouping = args.TryGetProperty("group_by", out _) ? RequiredString(args, "group_by") switch
         {
             "category" => ExpenseGrouping.Category,
@@ -93,7 +85,6 @@ public sealed class FinancialTools(IExpenseSummaryRepository repository)
         string? average = args.TryGetProperty("average", out _) ? RequiredString(args, "average") : null;
         if (average is not (null or "daily" or "per_expense" or "active_day")) throw new InvalidDataException("Invalid average.");
 
-        var filter = new ExpenseSummaryFilter(startUtc, effectiveEnd, ongoing, category, description, minimum, maximum);
         ExpenseSummary summary = await repository.SummarizeAsync(filter, cancellationToken).WaitAsync(cancellationToken);
         bool reliable = summary.InvalidCount == 0 && double.IsFinite(summary.Total);
         double? rounded = reliable ? Math.Round(summary.Total, 2, MidpointRounding.ToEven) : null;
@@ -139,6 +130,7 @@ public sealed class FinancialTools(IExpenseSummaryRepository repository)
                 ? "Buckets sem registros são omitidos e têm zero registros; isso não afirma ausência de gastos reais. Nenhum bucket com registros é omitido." : null,
             category = category is { } selected ? CategoryCatalog.GetDisplayName(selected) : null,
             description,
+            amount_range_semantics = FinancialToolArguments.AmountRangeSemantics,
             minimum_amount = minimum,
             maximum_amount = maximum
         });
@@ -219,76 +211,4 @@ public sealed class FinancialTools(IExpenseSummaryRepository repository)
 
     private static DateTimeOffset LocalInstant(DateTime utc) => TimeZoneInfo.ConvertTime(new DateTimeOffset(utc),
         TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo"));
-
-    private static (DateOnly? Start, DateOnly? End) ResolveDates(JsonElement period, string kind, DateOnly today)
-    {
-        switch (kind)
-        {
-            case "current_cycle":
-            case "previous_cycle":
-                ValidateFields(period, "kind");
-                BillingCycle current = BillingCycle.GetBillingCycle(today);
-                BillingCycle cycle = kind == "current_cycle" ? current : BillingCycle.GetBillingCycle(current.StartDate.AddDays(-1));
-                return (cycle.StartDate, cycle.EndDate);
-            case "last_week":
-                ValidateFields(period, "kind");
-                return (today.AddDays(-7), today.AddDays(-1));
-            case "all_history":
-                ValidateFields(period, "kind");
-                return (null, null);
-            case "calendar_month":
-                ValidateFields(period, "kind", "month", "year");
-                int month = RequiredInteger(period, "month", 1, 12);
-                int year = period.TryGetProperty("year", out _) ? RequiredInteger(period, "year", 1, 9998) : today.Year;
-                DateOnly first = new(year, month, 1);
-                return (first, first.AddMonths(1).AddDays(-1));
-            case "date_range":
-                ValidateFields(period, "kind", "start", "end");
-                DateOnly start = RequiredDate(period, "start");
-                DateOnly end = RequiredDate(period, "end");
-                if (end < start || end == DateOnly.MaxValue) throw new InvalidDataException("Invalid date range.");
-                return (start, end);
-            default:
-                throw new InvalidDataException("Invalid period.");
-        }
-    }
-
-    private static void ValidateFields(JsonElement value, params string[] allowed)
-    {
-        if (value.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Expected object.");
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (JsonProperty property in value.EnumerateObject())
-            if (!allowed.Contains(property.Name, StringComparer.Ordinal) || !seen.Add(property.Name))
-                throw new InvalidDataException("Invalid field.");
-    }
-
-    private static string RequiredString(JsonElement value, string name)
-    {
-        if (!value.TryGetProperty(name, out JsonElement field) || field.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(field.GetString())) throw new InvalidDataException("Invalid string.");
-        return field.GetString()!;
-    }
-
-    private static int RequiredInteger(JsonElement value, string name, int minimum, int maximum)
-    {
-        if (!value.TryGetProperty(name, out JsonElement field) || field.ValueKind != JsonValueKind.Number
-            || !field.TryGetInt32(out int result) || result < minimum || result > maximum)
-            throw new InvalidDataException("Invalid integer.");
-        return result;
-    }
-
-    private static DateOnly RequiredDate(JsonElement value, string name)
-    {
-        if (!DateOnly.TryParseExact(RequiredString(value, name), "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out DateOnly date)) throw new InvalidDataException("Invalid date.");
-        return date;
-    }
-
-    private static double? OptionalAmount(JsonElement value, string name)
-    {
-        if (!value.TryGetProperty(name, out JsonElement field)) return null;
-        if (field.ValueKind != JsonValueKind.Number || !field.TryGetDouble(out double result) || !double.IsFinite(result) || result < 0)
-            throw new InvalidDataException("Invalid amount.");
-        return result;
-    }
 }
