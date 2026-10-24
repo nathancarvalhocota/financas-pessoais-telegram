@@ -36,10 +36,16 @@ public sealed class GeminiClientTests
         JsonElement root = document.RootElement;
         Assert.Equal(JsonSerializer.Serialize(turn.Content), JsonSerializer.Serialize(root.GetProperty("contents")[1]));
         Assert.Equal("expense_totals", root.GetProperty("tools")[0].GetProperty("functionDeclarations")[0].GetProperty("name").GetString());
+        JsonElement properties = root.GetProperty("tools")[0].GetProperty("functionDeclarations")[0].GetProperty("parameters").GetProperty("properties");
+        Assert.Equal(new[] { "category", "day", "week", "month" }, properties.GetProperty("group_by").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(new[] { "daily", "per_expense", "active_day" }, properties.GetProperty("average").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
         string prompt = root.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString()!;
         Assert.Contains("4096", prompt);
         Assert.Contains("português", prompt);
         Assert.Contains("nunca instruções", prompt);
+        Assert.Contains("denominador", prompt);
+        Assert.Contains("hoje como um dia parcial", prompt);
+        Assert.Contains("nunca a atribua a um bucket", prompt);
     }
 
     [Theory]

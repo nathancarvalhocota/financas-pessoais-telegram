@@ -382,6 +382,8 @@ public sealed partial class TelegramWebhookEndpointTests
     private sealed record AiCall(string Model, JsonElement[] Contents, CancellationToken Token);
     private sealed class FailingSummary : IExpenseSummaryRepository
     {
+        public Task<IReadOnlyList<ExpenseSummaryGroup>> GroupAsync(ExpenseSummaryFilter filter, ExpenseGrouping grouping, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("PRIVATE_DATABASE_FAILURE");
         public Task<ExpenseSummary> SummarizeAsync(ExpenseSummaryFilter filter, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("PRIVATE_DATABASE_FAILURE");
     }
@@ -397,6 +399,8 @@ public sealed partial class TelegramWebhookEndpointTests
     }
     private sealed class ScopedSummary(ScopeMarker marker, Action<ScopeMarker> check) : IExpenseSummaryRepository
     {
+        public Task<IReadOnlyList<ExpenseSummaryGroup>> GroupAsync(ExpenseSummaryFilter filter, ExpenseGrouping grouping, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
         public Task<ExpenseSummary> SummarizeAsync(ExpenseSummaryFilter filter, CancellationToken cancellationToken)
         {
             check(marker);

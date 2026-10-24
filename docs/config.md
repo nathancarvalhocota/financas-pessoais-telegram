@@ -91,7 +91,7 @@ listar - Consultar despesas
 deletar - Remover uma despesa pelo ID
 limite - Consultar ou definir limite por categoria
 model - Consultar ou trocar o modelo global de IA
-ai - Consultar totais e contagens de despesas com IA
+ai - Consultar totais, categorias, evolução e médias com IA
 info - Exibir ajuda
 ```
 

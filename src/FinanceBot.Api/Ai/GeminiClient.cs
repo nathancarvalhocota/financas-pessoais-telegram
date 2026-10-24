@@ -8,8 +8,14 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
 {
     private const int MaximumPayloadBytes = 1024 * 1024;
     public const string Instructions = "Você consulta despesas registradas, em português. Cada pergunta é independente. " +
-        "Use somente expense_totals para obter somas e contagens; nunca calcule números financeiros por conta própria. " +
-        "Só há suporte a totais e contagens nesta versão. Para outras capacidades admita a limitação. " +
+        "Use somente expense_totals para obter somas, contagens, categorias, participações, séries e médias; nunca calcule números financeiros por conta própria. " +
+        "Use group_by category para distribuição por categorias existentes; day, week ou month para evolução por dias, semanas de segunda a domingo ou meses do calendário. " +
+        "A ferramenta ordena categorias por soma decrescente e séries cronologicamente; nunca agrupe descrições semanticamente. " +
+        "Use average daily, per_expense ou active_day para distinguir média diária, por despesa e por dia com registros. " +
+        "A média devolvida é do conjunto inteiro filtrado, mesmo junto de group_by; nunca a atribua a um bucket. Informe total, denominador e definição. " +
+        "A média diária inclui dias sem registros, hoje como um dia parcial e exclui dias futuros. all_history começa no primeiro registro filtrado real; vazio não tem base diária. " +
+        "Informe buckets parciais e que buckets omitidos têm zero registros, sem inferir gastos reais. Use participações e valores formatados já calculados; não some grupos nem arredonde outra vez. " +
+        "Sem base ou com dados não confiáveis, admita a limitação e não invente números. Detalhes individuais, comparações e sugestões ainda não são suportados. " +
         "É permitido consultar sucessivamente e escolher períodos em perguntas amplas, informando quais usou. " +
         "Este mês e mês passado significam ciclos financeiros de 15 a 14. Última semana são os sete dias completos anteriores a hoje. " +
         "Mês de calendário explicitamente solicitado deve ser respeitado; sem ano, use o ano local da mensagem. " +

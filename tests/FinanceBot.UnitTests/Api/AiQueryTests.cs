@@ -61,6 +61,10 @@ public sealed class AiQueryTests
     [InlineData("{\"period\":{\"kind\":\"last_week\",\"kind\":\"all_history\"}}")]
     [InlineData("{\"period\":{\"kind\":\"unknown\"}}")]
     [InlineData("[]")]
+    [InlineData("{\"period\":{\"kind\":\"all_history\"},\"group_by\":\"description\"}")]
+    [InlineData("{\"period\":{\"kind\":\"all_history\"},\"group_by\":1}")]
+    [InlineData("{\"period\":{\"kind\":\"all_history\"},\"average\":\"monthly\"}")]
+    [InlineData("{\"period\":{\"kind\":\"all_history\"},\"average\":null}")]
     public async Task Tool_InvalidArgumentsNeverQuery(string json)
     {
         var repository = new SummaryRepository(new ExpenseSummary(0, 0, 0));
@@ -152,6 +156,8 @@ public sealed class AiQueryTests
             Filters.Add(filter);
             return Task.FromResult(result);
         }
+        public Task<IReadOnlyList<ExpenseSummaryGroup>> GroupAsync(ExpenseSummaryFilter filter, ExpenseGrouping grouping, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class ManyCallsGemini : IGeminiClient

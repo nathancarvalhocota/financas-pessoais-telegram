@@ -102,18 +102,28 @@ Exemplo: `/model gemini-3.6-flash`. O nome do comando aceita maiúsculas e espa�
 
 A autenticação por secret e a autorização do chat precedem qualquer consulta ou alteração da seleção. A seleção é capturada ao aceitar cada `/ai`; uma troca afeta somente as próximas tentativas.
 
-## `/ai` — consultar totais e contagens com IA
+## `/ai` — consultar despesas com IA
 
 ```text
 /ai <pergunta>
 /ai Quanto gastei neste mês?
 /ai Quantas despesas registrei em outubro inteiro?
 /ai Quanto gastei em Mercado na última semana?
+/ai Em quais categorias mais gastei neste mês e qual a participação de cada uma?
+/ai Como meus gastos evoluíram por semana em outubro inteiro?
+/ai Qual foi minha média diária na última semana?
+/ai Qual a média por despesa e por dia com registros em Mercado neste mês?
 ```
 
-Cada comando é independente e consulta somente totais e contagens de despesas registradas, com filtros de período, categoria, descrição literal e faixa de valor. Categorias agrupadas, séries, médias, despesas individuais e comparações ainda não estão disponíveis. Sem pergunta, retorna orientação sem chamar o provedor.
+Cada comando é independente e consulta totais, contagens, distribuição por categorias existentes, participações, séries por dia/semana/mês e médias de despesas registradas, com filtros de período, categoria, descrição literal e faixa de valor. Despesas individuais, comparações e sugestões ainda não estão disponíveis. Sem pergunta, retorna orientação sem chamar o provedor.
 
 “Este mês” usa o ciclo financeiro atual de 15 a 14; “mês passado”, o ciclo anterior completo. Um mês explicitamente do calendário usa esse mês inteiro; sem ano, usa o ano da mensagem em São Paulo. “Última semana” são os sete dias completos anteriores a hoje, excluindo hoje. Intervalos explícitos incluem as datas indicadas. Em períodos em andamento, o corte é o instante original da mensagem, incluindo despesas naquele instante; a resposta deve distinguir o intervalo pedido e o observado. Todo o histórico pode ser consultado.
+
+A distribuição por categoria usa somente as categorias existentes, em ordem de soma decrescente; empates seguem a ordem do catálogo. A participação representa a soma bruta da categoria dividida pela soma bruta de todo o conjunto filtrado. Séries seguem a ordem cronológica do calendário de São Paulo: semanas vão de segunda a domingo e meses são de calendário, mesmo quando o período consultado é um ciclo financeiro. Cada grupo informa limites e cobertura, incluindo grupos parciais. Intervalos sem registros são omitidos da série com indicação explícita de zero registros; isso não presume ausência de gastos reais.
+
+A média diária divide a soma pelos dias de calendário do intervalo efetivamente observado, incluindo dias sem registros, contando hoje como um dia parcial e excluindo dias futuros. A média por despesa divide pela quantidade de registros; a média por dia com registros usa as datas locais distintas com registros filtrados. Cada média informa total, denominador e definição. Em todo o histórico, a média diária começa na primeira despesa que atende aos filtros; sem registros não há base temporal. Em intervalo conhecido vazio, a média diária é zero e a ausência de registros é declarada; médias com denominador zero ficam sem valor. Uma média pedida junto de uma série continua sendo a média de todo o conjunto filtrado, e não de cada grupo.
+
+Somas, contagens, participações e médias consideram todo o conjunto filtrado, sem amostras. Cálculos usam os agregados brutos em `double`; somente o resultado é arredondado para duas casas com empate para o par e formatado pela aplicação. Base não positiva não produz participação percentual; dados legados inválidos e resultados não finitos são sinalizados sem um valor confiável inventado.
 
 O webhook confirma HTTP 200 quando aceita o trabalho em memória, sem enviar confirmação intermediária ao chat. Uma execução bem-sucedida envia uma única resposta da IA em português, abaixo de 4.096 caracteres, com os períodos usados. Há um prazo total inicial de 60 segundos, incluindo fila, consultas, Gemini e envio. Respostas longas ou inválidas encerram a tentativa; não há truncamento, divisão, nova geração, retry, fallback de modelo ou relatório financeiro alternativo. Falhas usam aviso operacional somente enquanto houver tempo no mesmo prazo; após esgotamento pode não haver resposta.
 
