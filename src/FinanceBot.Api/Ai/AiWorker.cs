@@ -19,21 +19,25 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
         TimeSpan remaining = TimeSpan.FromSeconds(options.Value.TimeoutSeconds) - time.GetElapsedTime(work.AcceptedTimestamp);
         if (remaining <= TimeSpan.Zero || stoppingToken.IsCancellationRequested)
         {
-            LogCompleted(work, "expired", "queue", null);
+            LogCompleted(work, "expired", "queue", new FailureDetails("queue", stoppingToken.IsCancellationRequested ? "application_stopping" : "deadline_exceeded",
+                stoppingToken.IsCancellationRequested ? "Application is stopping." : "AI query deadline expired while waiting in the queue.", null, null));
             return;
         }
 
         using var deadline = new CancellationTokenSource(remaining, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, stoppingToken);
         CancellationToken token = linked.Token;
-        string stage = "analysis";
+        string stage = "resolve";
         string outcome = "processed";
-        string? failureType = null;
+        FailureDetails? failure = null;
+        string? noticeExceptionType = null;
+        int? noticeStatusCode = null;
         try
         {
             await using AsyncServiceScope scope = scopes.CreateAsyncScope();
             var coordinator = scope.ServiceProvider.GetRequiredService<AiQueryCoordinator>();
-            string answer = await coordinator.AnswerAsync(work.Question, work.Model, work.Reference, token).WaitAsync(token);
+            string answer = await coordinator.AnswerAsync(work.Question, work.Model, work.Reference, token,
+                reportStage: currentStage => stage = currentStage).WaitAsync(token);
             EnsureRemaining(work, token);
             stage = "sendMessage";
             await scope.ServiceProvider.GetRequiredService<TelegramMessageSender>()
@@ -42,7 +46,8 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
         catch (Exception exception)
         {
             outcome = exception is OperationCanceledException ? "cancelled" : "failed";
-            failureType = exception.GetType().Name;
+            failure = DescribeFailure(exception, stage, stoppingToken.IsCancellationRequested,
+                deadline.IsCancellationRequested || !HasRemaining(work, CancellationToken.None));
             // A failed or cancelled send must never trigger a second send.
             if (stage != "sendMessage" && HasRemaining(work, token))
             {
@@ -56,13 +61,14 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
                 }
                 catch (Exception sendException)
                 {
-                    failureType = sendException.GetType().Name;
+                    noticeExceptionType = sendException.GetType().Name;
+                    noticeStatusCode = sendException is HttpRequestException httpException ? (int?)httpException.StatusCode : null;
                 }
             }
         }
         finally
         {
-            LogCompleted(work, outcome, stage, failureType);
+            LogCompleted(work, outcome, stage, failure, noticeExceptionType, noticeStatusCode);
         }
     }
 
@@ -74,8 +80,44 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
         if (!HasRemaining(work, token)) throw new OperationCanceledException(token);
     }
 
-    private void LogCompleted(AiWork work, string outcome, string stage, string? failureType) => logger.LogInformation(
+    private static FailureDetails DescribeFailure(Exception exception, string stage, bool stopping, bool expired)
+    {
+        // Only application-owned descriptions are logged; exception messages and bodies may contain private data.
+        (string reason, string detail) = exception switch
+        {
+            GeminiConfigurationException => ("missing_api_key", GeminiConfigurationException.ConfigurationHint),
+            OperationCanceledException when stopping => ("application_stopping", "Application is stopping."),
+            OperationCanceledException when expired => ("deadline_exceeded", "AI query exceeded its total deadline."),
+            OperationCanceledException => ("operation_cancelled", "An AI query operation was cancelled."),
+            HttpRequestException http when stage == "provider" => ("provider_http_error", http.StatusCode switch
+            {
+                System.Net.HttpStatusCode.BadRequest => "Gemini rejected the request (HTTP 400). Check request and model configuration.",
+                System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "Gemini denied access. Check API key restrictions and permissions.",
+                System.Net.HttpStatusCode.NotFound => "Gemini model or endpoint was not found (HTTP 404).",
+                System.Net.HttpStatusCode.TooManyRequests => "Gemini returned a quota or rate limit error (HTTP 429).",
+                null => "Gemini transport failed before an HTTP status was available.",
+                _ => "Gemini HTTP request failed; check the status code."
+            }),
+            HttpRequestException when stage == "sendMessage" => ("telegram_http_error", "Telegram response delivery failed; check the status code."),
+            HttpRequestException => ("http_error", "An external HTTP request failed; check the status code."),
+            System.Text.Json.JsonException => ("invalid_json", "A JSON payload could not be processed."),
+            InvalidDataException when stage == "finalAnswer" => ("invalid_final_answer", "The final answer is empty or exceeds the allowed length."),
+            InvalidDataException when stage == "financialTool" => ("invalid_tool_arguments", "A financial tool name or its arguments were rejected."),
+            InvalidDataException => ("invalid_provider_response", "The provider response violated the protocol or payload limits."),
+            System.Data.Common.DbException => ("database_error", "A database operation failed."),
+            _ => ("unexpected_error", "An unexpected application error occurred; check the failure stage and exception type.")
+        };
+        return new FailureDetails(stage, reason, detail, exception.GetType().Name,
+            exception is HttpRequestException httpException ? (int?)httpException.StatusCode : null);
+    }
+
+    private void LogCompleted(AiWork work, string outcome, string stage, FailureDetails? failure,
+        string? noticeExceptionType = null, int? noticeStatusCode = null) => logger.Log(
+        outcome == "failed" ? LogLevel.Error : outcome is "cancelled" or "expired" ? LogLevel.Warning : LogLevel.Information,
         new EventId(1200, "AiQueryCompleted"),
-        "AI query processing completed. Duration ms: {DurationMs}; outcome: {Outcome}; stage: {Stage}; exception type: {ExceptionType}.",
-        time.GetElapsedTime(work.AcceptedTimestamp).TotalMilliseconds, outcome, stage, failureType);
+        "AI query processing completed. Duration ms: {DurationMs}; outcome: {Outcome}; stage: {Stage}; failure stage: {FailureStage}; reason: {FailureReason}; detail: {FailureDetail}; exception type: {ExceptionType}; status: {StatusCode}; notice exception type: {NoticeExceptionType}; notice status: {NoticeStatusCode}.",
+        time.GetElapsedTime(work.AcceptedTimestamp).TotalMilliseconds, outcome, stage,
+        failure?.Stage, failure?.Reason, failure?.Detail, failure?.ExceptionType, failure?.StatusCode, noticeExceptionType, noticeStatusCode);
+
+    private sealed record FailureDetails(string Stage, string Reason, string Detail, string? ExceptionType, int? StatusCode);
 }

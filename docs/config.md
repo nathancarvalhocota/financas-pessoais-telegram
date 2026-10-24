@@ -255,7 +255,23 @@ Para `57P03` durante migrations, as três primeiras falhas registram `DatabaseIn
 
 O HttpClient do Telegram tem os loggers automáticos removidos, inclusive em Trace, pois a URI contém o token. Falhas de envio registram etapa, tipo de exceção e status quando disponível, sem URI, mensagem de exceção, corpo bruto, secret ou texto financeiro. Não habilite logs sensíveis do EF. Uma falha de envio após concluir o comando mantém HTTP 200; consulte os dados antes de reenviar comandos financeiros.
 
-Para `/ai`, `accepted` registra somente a aceitação no webhook. O evento separado `AiQueryCompleted` (`1200`) registra duração desde a aceitação, etapa, resultado (`processed`, `failed`, `cancelled` ou `expired`) e tipo seguro de falha, sem pergunta, dados, resposta ou payload Gemini. `processed` também não comprova entrega ao Telegram. O cliente Gemini remove loggers HTTP automáticos inclusive em Trace; não habilite logs de corpos ou credenciais em componentes externos.
+Para `/ai`, `accepted` registra somente a aceitação no webhook. No serviço da **API**, procure `FinanceBot.Api.Ai.AiWorker[1200]` ou `AI query processing completed`. O evento `AiQueryCompleted` registra duração desde a aceitação, resultado (`processed`, `failed`, `cancelled` ou `expired`), etapa final (`Stage`), etapa da falha original (`FailureStage`), motivo (`FailureReason`), orientação segura (`FailureDetail`), tipo de exceção e status HTTP quando disponível. Sucesso é Information, falha é Error e cancelamento/expiração é Warning. As etapas da execução são `resolve`, `provider`, `financialTool`, `finalAnswer` e `sendMessage`; expiração na fila usa `queue`. Enviar o aviso muda `Stage` para `failureNotice`, preservando `FailureStage` e a causa original. Se esse envio lançar outra exceção, ela fica separada em `NoticeExceptionType` e `NoticeStatusCode`.
+
+Exemplo de diagnóstico sem chave: `reason: missing_api_key; detail: Gemini API key is not configured. Configure Ai:ApiKey (environment variable Ai__ApiKey).` Configure a variável no serviço da API e aplique as alterações no Railway. Trocar `/model` não corrige ausência de chave.
+
+| `FailureReason` | Diagnóstico |
+|---|---|
+| `missing_api_key` | `Ai:ApiKey` / `Ai__ApiKey` ausente ou em branco; não houve chamada Gemini |
+| `provider_http_error` | Falha HTTP ou transporte Gemini; `StatusCode` distingue respostas como 400, 403, 404, 429 e 503. Sem resposta HTTP, o status fica nulo |
+| `invalid_provider_response` / `invalid_json` | Resposta fora do protocolo, orçamento de payload excedido ou JSON inválido |
+| `invalid_tool_arguments` | Ferramenta financeira ou argumentos rejeitados |
+| `invalid_final_answer` | Resposta final vazia ou com comprimento incompatível |
+| `deadline_exceeded` / `application_stopping` / `operation_cancelled` | Prazo total esgotado, encerramento da API ou cancelamento de operação |
+| `database_error` | Exceção do provedor de banco durante uma operação |
+| `telegram_http_error` / `http_error` | Falha HTTP/transporte no envio ou em outra operação externa |
+| `unexpected_error` | Falha não classificada; use a etapa e o tipo de exceção para investigar |
+
+As descrições de diagnóstico são fixas e controladas pela aplicação: o log não inclui mensagens/objetos de exceção, perguntas, dados financeiros, respostas, credenciais ou corpos Gemini. Um status HTTP indica a classe da falha, sem expor o corpo do provedor ou garantir seu motivo específico. `processed` não comprova entrega ao Telegram; falhas HTTP que o sender registra sem lançar continuam nos logs do próprio sender. O cliente Gemini remove loggers HTTP automáticos inclusive em Trace; não habilite logs de corpos ou credenciais em componentes externos.
 
 Mensagens de inicialização do PostgreSQL, isoladamente, não identificam a causa do reinício. Correlacione os horários com os deployments e eventos do serviço antes de atribuí-las a cold start. A mensagem de que o diretório já contém um banco indica reutilização dos dados existentes.
 

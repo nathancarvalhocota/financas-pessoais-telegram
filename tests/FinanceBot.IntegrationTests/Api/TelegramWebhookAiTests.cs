@@ -153,6 +153,10 @@ public sealed partial class TelegramWebhookEndpointTests
         Assert.Equal(AiWorker.FailureMessage, Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text);
         Assert.Equal(failure == "after_query" ? 2 : 1, gemini.Calls.Count);
         Assert.All(gemini.Calls, call => Assert.Equal("gemini-3.8-flash", call.Model));
+        var completed = Assert.Single(factory.Logs.Events, item => item.EventId.Name == "AiQueryCompleted");
+        Assert.Equal(failure == "long" ? "finalAnswer" : "provider", completed.Properties["FailureStage"]);
+        Assert.Equal(failure == "long" ? "invalid_final_answer" : failure is "quota" or "transport" ? "provider_http_error" : "invalid_provider_response",
+            completed.Properties["FailureReason"]);
         string logs = string.Join("\n", factory.Logs.Entries);
         Assert.DoesNotContain("PRIVATE_", logs);
         Assert.DoesNotContain("FAKE_SECRET", logs);
@@ -175,6 +179,11 @@ public sealed partial class TelegramWebhookEndpointTests
         Assert.Single(gemini.Calls);
         Assert.True(gemini.Calls[0].Token.IsCancellationRequested);
         Assert.Empty(factory.RecordingTelegramMessageHandler.SentMessages);
+        Assert.All(factory.Logs.Events.Where(item => item.EventId.Name == "AiQueryCompleted"), item =>
+        {
+            Assert.Equal("deadline_exceeded", item.Properties["FailureReason"]);
+            Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, item.Level);
+        });
         stuck.SetResult(FinalAi("RESPOSTA_TARDIA"));
         using var legacy = await SendModelAsync(client, "/start");
         Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages);
@@ -241,6 +250,10 @@ public sealed partial class TelegramWebhookEndpointTests
         Assert.Single(gemini.Calls);
         Assert.Equal(AiWorker.FailureMessage, Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text);
         Assert.DoesNotContain("PRIVATE_DATABASE_FAILURE", string.Join("\n", factory.Logs.Entries));
+        var completed = Assert.Single(factory.Logs.Events, item => item.EventId.Name == "AiQueryCompleted");
+        Assert.Equal("financialTool", completed.Properties["FailureStage"]);
+        Assert.Equal("unexpected_error", completed.Properties["FailureReason"]);
+        Assert.Equal("InvalidOperationException", completed.Properties["ExceptionType"]);
     }
 
     [Fact]

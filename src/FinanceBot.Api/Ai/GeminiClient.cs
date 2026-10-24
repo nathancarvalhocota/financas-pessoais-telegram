@@ -49,7 +49,7 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
     public async Task<GeminiTurn> GenerateAsync(string model, IReadOnlyList<JsonElement> contents, CancellationToken cancellationToken)
     {
         if (!ModelCatalog.Contains(model)) throw new InvalidDataException("Invalid selected model.");
-        if (string.IsNullOrWhiteSpace(options.Value.ApiKey)) throw new InvalidOperationException("Gemini configuration missing.");
+        if (string.IsNullOrWhiteSpace(options.Value.ApiKey)) throw new GeminiConfigurationException();
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
         request.Headers.Add("x-goog-api-key", options.Value.ApiKey);
