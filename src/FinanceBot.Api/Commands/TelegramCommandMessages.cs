@@ -34,9 +34,10 @@ internal static class TelegramCommandMessages
         "Consulta o limite definido e o gasto atual do mês.\n" +
         "Ex: /limite Mercado\n\n" +
         "/ai <pergunta>\n" +
-        "Consulta totais, categorias, evolução, médias e despesas individuais com IA. Cada pergunta é independente.\n" +
+        "Consulta despesas, totais, categorias, evolução, médias e comparações com IA; sugestões baseadas nos registros. Cada pergunta é independente.\n" +
         "Ex: /ai Quanto gastei neste mês?\n" +
-        "Ex: /ai Quais foram minhas maiores despesas?\n\n" +
+        "Ex: /ai Quais foram minhas maiores despesas?\n" +
+        "Ex: /ai Por que gastei mais e como posso melhorar?\n\n" +
         "/model [<modelo>]\n" +
         "Consulta ou troca o modelo global para todos os chats autorizados.\n" +
         "Sem argumentos, mostra a seleção e os modelos disponíveis.\n" +

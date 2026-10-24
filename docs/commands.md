@@ -116,11 +116,24 @@ A autenticação por secret e a autorização do chat precedem qualquer consulta
 /ai Quais foram minhas maiores despesas?
 /ai Encontre despesas de Mercado entre R$ 50 e R$ 100 com a descrição literal "feira".
 /ai Quais foram as despesas mais antigas de Uber em todo o histórico?
+/ai Por que gastei mais neste mês?
+/ai Compare Mercado deste mês com o mês passado.
+/ai Compare a média diária de outubro inteiro com setembro inteiro.
+/ai Como posso melhorar meus gastos?
+/ai Qual seria a economia hipotética de reduzir em 10% Mercado neste mês?
 ```
 
-Cada comando é independente e consulta totais, contagens, distribuição por categorias existentes, participações, séries por dia/semana/mês, médias e despesas individuais registradas, com filtros de período, categoria, descrição literal e faixa de valor. A busca de detalhes permite rankings por data ou valor em ambas as direções, com desempate por ID crescente. Comparações e sugestões ainda não estão disponíveis. Sem pergunta, retorna orientação sem chamar o provedor.
+Cada comando é independente e consulta totais, contagens, distribuição por categorias existentes, participações, séries por dia/semana/mês, médias, comparações e despesas individuais registradas, com filtros de período, categoria, descrição literal e faixa de valor. A busca de detalhes permite rankings por data ou valor em ambas as direções, com desempate por ID crescente. Também permite sugestões fundamentadas nos registros e nos limites atuais, somente de leitura. Sem pergunta, retorna orientação sem chamar o provedor.
 
 “Este mês” usa o ciclo financeiro atual de 15 a 14; “mês passado”, o ciclo anterior completo. Um mês explicitamente do calendário usa esse mês inteiro; sem ano, usa o ano da mensagem em São Paulo. “Última semana” são os sete dias completos anteriores a hoje, excluindo hoje. Intervalos explícitos incluem as datas indicadas. Em períodos em andamento, o corte é o instante original da mensagem, incluindo despesas naquele instante; a resposta deve distinguir o intervalo pedido e o observado. Todo o histórico pode ser consultado.
+
+A comparação padrão usa o ciclo atual até a referência contra o anterior completo, sem alinhar dias ou horários. Os intervalos, o período parcial e as durações diferentes devem ser informados. Pedidos explícitos são respeitados, sem normalizar totais silenciosamente. Métricas normalizadas solicitadas são calculadas na aplicação e incluem definição e denominadores; horas decorridas diferem dos dias de calendário usados na média diária. Um dia histórico de São Paulo pode ter 25 horas.
+
+A diferença é atual menos anterior; a variação é essa diferença dividida pelo total anterior positivo, vezes 100. Aumento de 50% não é gasto atual de 150% usado nos alertas de compra. Base anterior vazia ou não positiva e dados não confiáveis não geram percentual. Atual sem registros contra anterior positivo admite −100% dos registros e exige declarar a ausência, sem inferir ausência de gastos reais. Contribuições por categoria preservam aumentos e reduções; os pontos percentuais usam a diferença bruta da categoria sobre o total bruto anterior de todo o filtro. Aprofundamentos podem buscar despesas e calcular contribuições de IDs selecionados; essa cobertura é parcial, e uma despesa presente em ambos os períodos tem contribuição líquida zero. Nenhuma página é somada pelo modelo nem apresentada como investigação completa sem cobertura suficiente. As consultas não têm snapshot entre leituras.
+
+Sugestões distinguem observação, recomendação como possibilidade e informação desconhecida. O bot não conhece renda, gastos não registrados, prioridades, necessidade das compras ou motivos pessoais; limites atuais não comprovam um orçamento completo. A IA pode ler limites existentes, sem criá-los, alterá-los ou removê-los. Cenários numéricos usam somente uma operação controlada de redução percentual do conjunto filtrado; hipótese, percentual exato, base, período e economia calculada devem ser declarados, sem prometer o resultado nem presumir compras dispensáveis. A aplicação calcula sobre valores brutos e arredonda somente os resultados.
+
+Em perguntas amplas, a IA pode escolher períodos e investigar mais histórico, informando os intervalos usados; faltar datas não impede a investigação. Ausência de registros, informação desconhecida e consulta não suportada são limitações distintas. Uma ambiguidade relevante exige um novo `/ai` completo, sem conversa pendente.
 
 A distribuição por categoria usa somente as categorias existentes, em ordem de soma decrescente; empates seguem a ordem do catálogo. A participação representa a soma bruta da categoria dividida pela soma bruta de todo o conjunto filtrado. Séries seguem a ordem cronológica do calendário de São Paulo: semanas vão de segunda a domingo e meses são de calendário, mesmo quando o período consultado é um ciclo financeiro. Cada grupo informa limites e cobertura, incluindo grupos parciais. Intervalos sem registros são omitidos da série com indicação explícita de zero registros; isso não presume ausência de gastos reais.
 

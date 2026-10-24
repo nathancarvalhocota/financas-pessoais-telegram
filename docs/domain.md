@@ -36,6 +36,12 @@ A média diária usa soma bruta / quantidade de dias de calendário no intervalo
 
 A investigação de despesas individuais compartilha períodos e filtros das consultas agregadas. Descrição é trecho literal sensível a maiúsculas; não representa categoria inferida. Faixas de valor são finitas e inclusivas (inclusive com apenas um limite), excluindo valores legados não finitos de ambas as ferramentas com semântica explícita. Sem faixa, esses registros são preservados e sinalizados; no ranking por valor aparecem após os finitos, sem valor numérico inventado. Data ou valor ordenam em ambas as direções e ID crescente desempata. Uma página é apenas parte do filtro, sem autorizar cálculos gerais sobre a amostra; não há snapshot entre páginas.
 
+## Comparações e cenários no modo IA
+
+No modo IA, comparações usam diferença atual menos anterior e variação da diferença sobre o anterior positivo, distintas do percentual atual/anterior dos alertas. O padrão é atual até a referência contra anterior completo; períodos explícitos não são alinhados nem totais normalizados. Duração efetiva em horas e dias de calendário para médias são bases diferentes. Ausência de registros é um estado próprio; atual vazio com anterior positivo admite −100% dos registros, sem afirmar conhecer gastos reais. Contribuições incluem categorias que aumentaram ou reduziram, em valores e pontos percentuais sobre o total anterior. Despesas selecionadas contribuem apenas nos períodos/filtros aos quais pertencem; uma despesa em ambos tem diferença zero, sem inferência causal. Percentuais exigem base anterior positiva e confiável, e todos os cálculos usam valores brutos antes do arredondamento.
+
+Cenário de economia no modo IA é hipótese de redução percentual sobre o total do conjunto filtrado, com base e percentual assumido explícitos; não é alteração de despesa/limite, previsão ou juízo de necessidade. Limites podem ser lidos pela IA como configuração atual, sem inferir renda ou orçamento completo e sem operações de escrita.
+
 ## Limites por categoria
 
 Há no máximo um limite por categoria. Um valor positivo define ou atualiza o limite; `0` remove o existente. A consulta e o progresso após uma compra usam os gastos daquela categoria no ciclo corrente.

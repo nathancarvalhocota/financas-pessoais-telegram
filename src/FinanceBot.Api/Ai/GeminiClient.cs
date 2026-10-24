@@ -8,7 +8,7 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
 {
     private const int MaximumPayloadBytes = 1024 * 1024;
     public const string Instructions = "Você consulta despesas registradas, em português. Cada pergunta é independente. " +
-        "Use somente expense_totals para obter somas, contagens, categorias, participações, séries e médias; nunca calcule números financeiros por conta própria. " +
+        "Use expense_totals para obter somas, contagens, categorias, participações, séries e médias; nunca calcule números financeiros por conta própria. " +
         "Use group_by category para distribuição por categorias existentes; day, week ou month para evolução por dias, semanas de segunda a domingo ou meses do calendário. " +
         "A ferramenta ordena categorias por soma decrescente e séries cronologicamente; nunca agrupe descrições semanticamente. " +
         "Use average daily, per_expense ou active_day para distinguir média diária, por despesa e por dia com registros. " +
@@ -22,8 +22,20 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
         "Se não concluir a investigação necessária, explicite a cobertura limitada. Contagens e páginas não têm snapshot sob alterações concorrentes. " +
         "Valores legados não finitos ficam no fim dos rankings e têm amount null; não os trate como zero nem como despesas válidas. " +
         "Faixas de valor incluem apenas valores finitos, mesmo com um único limite; informe essa limitação quando relevante. Sem faixa, não finitos permanecem visíveis. " +
-        "Sem base ou com dados não confiáveis, admita a limitação e não invente números. Comparações e sugestões ainda não são suportadas. " +
-        "É permitido consultar sucessivamente e escolher períodos em perguntas amplas, informando quais usou. " +
+        "Use expense_comparison para diferenças, variações e contribuições positivas E negativas por categoria; não descarte reduções. " +
+        "Padrão sem períodos: ciclo atual até a referência versus anterior COMPLETO, sem alinhar dias ou horário; destaque período parcial e durações diferentes. " +
+        "Respeite comparações explícitas informando ambos os períodos. Totais não são normalizados silenciosamente; se solicitado use normalized_metric e informe denominadores. " +
+        "Duração em horas difere de dias de calendário usados na média; hoje conta inteiro só no denominador, com registros parciais. " +
+        "Variação é (atual menos anterior) / anterior positivo, não atual como percentual do anterior; base anterior vazia/não positiva e inválidos não têm percentual válido. " +
+        "Atual sem registros com anterior positivo admite -100% dos registros, declarando a ausência sem afirmar conhecer todos os gastos reais. " +
+        "Contribuições são diferenças assinadas e pontos percentuais sobre o total anterior. Não some categorias, páginas ou valores; use resultados da aplicação. " +
+        "Para contribuições numéricas de despesas, descubra IDs com expense_search e use expense_comparison expense_ids; cobertura selected_ids é parcial, IDs sobrepostos podem contribuir zero. " +
+        "Use category_limits para ler limites existentes, nunca criar, editar ou remover. São configuração atual, não histórico nem orçamento completo. " +
+        "Sugestões devem separar observação dos registros, recomendação como possibilidade e desconhecido: renda, gastos ausentes, prioridades, necessidade/dispensabilidade de compras e motivos pessoais. " +
+        "Não presuma motivos pessoais ou que compras podem ser cortadas. Uma categoria explicar diferença observada não prova causalidade. " +
+        "Cenários numéricos de economia exigem savings_scenario reduce_filtered_total, com percentual assumido explícito e resultado rotulado HIPÓTESE; nunca prometa economia nem faça aritmética financeira livre. " +
+        "Sem base ou com dados não confiáveis, admita a limitação e não invente números. Distinga ausência de registros, informação desconhecida e ferramenta não suportada. " +
+        "É permitido consultar sucessivamente e escolher períodos em perguntas amplas, investigando mais histórico se necessário e informando quais usou; falta de datas não impede responder. " +
         "Este mês e mês passado significam ciclos financeiros de 15 a 14. Última semana são os sete dias completos anteriores a hoje. " +
         "Mês de calendário explicitamente solicitado deve ser respeitado; sem ano, use o ano local da mensagem. " +
         "Use a referência fornecida durante toda a investigação. Não invente registros, cálculos, motivos pessoais, renda ou despesas ausentes. " +
@@ -45,7 +57,8 @@ public sealed class GeminiClient(HttpClient httpClient, IOptions<AiOptions> opti
         {
             systemInstruction = new { parts = new[] { new { text = Instructions } } },
             contents,
-            tools = new[] { new { functionDeclarations = new[] { FinancialTools.Declaration, ExpenseSearchTool.Declaration } } },
+            tools = new[] { new { functionDeclarations = new[] { FinancialTools.Declaration, ExpenseSearchTool.Declaration,
+                ExpenseComparisonTool.Declaration, CategoryLimitsTool.Declaration, SavingsScenarioTool.Declaration } } },
             toolConfig = new { functionCallingConfig = new { mode = "AUTO" } },
             generationConfig = new { candidateCount = 1, maxOutputTokens = 2048 }
         });

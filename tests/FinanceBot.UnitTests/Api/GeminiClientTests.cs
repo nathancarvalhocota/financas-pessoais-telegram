@@ -57,6 +57,25 @@ public sealed class GeminiClientTests
         Assert.Contains("Nunca apresente uma página como todo o resultado", prompt);
         Assert.Contains("nem some suas despesas", prompt);
         Assert.Contains("cobertura limitada", prompt);
+        JsonElement declarations = root.GetProperty("tools")[0].GetProperty("functionDeclarations");
+        Assert.Equal(new[] { "expense_totals", "expense_search", "expense_comparison", "category_limits", "savings_scenario" },
+            declarations.EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+        JsonElement comparison = declarations[2].GetProperty("parameters").GetProperty("properties");
+        Assert.True(comparison.TryGetProperty("current_period", out _));
+        Assert.True(comparison.TryGetProperty("previous_period", out _));
+        Assert.Equal(50, comparison.GetProperty("expense_ids").GetProperty("maxItems").GetInt32());
+        Assert.Equal(new[] { "daily", "per_expense", "active_day" }, comparison.GetProperty("normalized_metric").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
+        Assert.Single(declarations[3].GetProperty("parameters").GetProperty("properties").EnumerateObject());
+        Assert.Equal("reduce_filtered_total", Assert.Single(declarations[4].GetProperty("parameters").GetProperty("properties").GetProperty("operation").GetProperty("enum").EnumerateArray()).GetString());
+        Assert.Contains("anterior COMPLETO", prompt);
+        Assert.Contains("positivas E negativas", prompt);
+        Assert.Contains("observação dos registros", prompt);
+        Assert.Contains("recomendação como possibilidade", prompt);
+        Assert.Contains("desconhecido", prompt);
+        Assert.Contains("HIPÓTESE", prompt);
+        Assert.Contains("falta de datas não impede", prompt);
+        Assert.Contains("novo /ai completo", prompt);
+        Assert.Contains("nunca criar, editar ou remover", prompt);
     }
 
     [Theory]

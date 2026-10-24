@@ -3,12 +3,14 @@ using System.Text.Json;
 using FinanceBot.Api.Commands;
 using FinanceBot.Api.Commands.Formatting;
 using FinanceBot.Domain.Categories;
+using FinanceBot.Domain.CategoryLimits;
 using FinanceBot.Domain.Expenses;
 using static FinanceBot.Api.Ai.FinancialToolArguments;
 
 namespace FinanceBot.Api.Ai;
 
-public sealed class FinancialTools(IExpenseSummaryRepository repository, IExpenseSearchRepository? searchRepository = null)
+public sealed class FinancialTools(IExpenseSummaryRepository repository, IExpenseSearchRepository? searchRepository = null,
+    ICategoryLimitRepository? limitRepository = null, IExpenseRepository? expenseRepository = null)
 {
     public const string Name = "expense_totals";
 
@@ -59,6 +61,12 @@ public sealed class FinancialTools(IExpenseSummaryRepository repository, IExpens
     {
         if (call.Name == ExpenseSearchTool.Name)
             return await ExpenseSearchTool.ExecuteAsync(searchRepository ?? throw new InvalidOperationException("Search repository missing."), call.Arguments, reference, cancellationToken);
+        if (call.Name == ExpenseComparisonTool.Name)
+            return await ExpenseComparisonTool.ExecuteAsync(repository, expenseRepository, call.Arguments, reference, cancellationToken);
+        if (call.Name == SavingsScenarioTool.Name)
+            return await SavingsScenarioTool.ExecuteAsync(repository, call.Arguments, reference, cancellationToken);
+        if (call.Name == CategoryLimitsTool.Name)
+            return await CategoryLimitsTool.ExecuteAsync(limitRepository ?? throw new InvalidOperationException("Limit repository missing."), call.Arguments, cancellationToken);
         if (call.Name != Name) throw new InvalidDataException("Unsupported financial tool.");
         JsonElement args = call.Arguments;
         ValidateFields(args, "period", "category", "description", "minimum_amount", "maximum_amount", "group_by", "average");

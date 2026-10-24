@@ -10,7 +10,9 @@ public static class AiServiceCollectionExtensions
             .Validate(options => options.DeduplicationCapacity is > 0 and <= 100000, "Ai:DeduplicationCapacity must be between 1 and 100000.")
             .Validate(options => options.DeduplicationMinutes is > 0 and <= 1440, "Ai:DeduplicationMinutes must be between 1 and 1440.")
             .ValidateOnStart();
-        services.AddHttpClient<IGeminiClient, GeminiClient>(client => client.Timeout = Timeout.InfiniteTimeSpan).RemoveAllLoggers();
+        services.AddHttpClient<IGeminiClient, GeminiClient>(client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
         services.AddScoped<FinancialTools>();
         services.AddScoped<AiQueryCoordinator>();
         services.AddSingleton<AiWorkQueue>();
