@@ -35,6 +35,7 @@ internal static class TelegramCommandMessages
         "Ex: /limite Mercado\n\n" +
         "/ai <pergunta>\n" +
         "Consulta despesas, totais, categorias, evolução, médias e comparações com IA; sugestões baseadas nos registros. Cada pergunta é independente.\n" +
+        "Ao comparar o ciclo atual com o anterior, usa o mesmo dia decorrido e horário nos dois.\n" +
         "Ex: /ai Quanto gastei neste mês?\n" +
         "Ex: /ai Quais foram minhas maiores despesas?\n" +
         "Ex: /ai Por que gastei mais e como posso melhorar?\n" +

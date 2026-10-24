@@ -7,22 +7,22 @@ using Xunit;
 
 namespace FinanceBot.UnitTests.Api;
 
-public sealed class FinancialComparisonTests
+public sealed partial class FinancialComparisonTests
 {
     private static readonly DateTimeOffset Reference = DateTimeOffset.Parse("2026-10-24T12:00:00Z");
 
     [Fact]
-    public async Task DefaultComparison_UsesCurrentToReferenceAndCompletePreviousWithDistinctDurationAndDailyBase()
+    public async Task DefaultComparison_MatchesElapsedCycleDaysAndLocalTimeIncludingDailyBase()
     {
         var repository = new SummaryRepository(new(3, 150, 0, null, 2), new(2, 100, 0, null, 1));
         JsonElement result = await Compare(repository, """{"normalized_metric":"daily","category":"Mercado","description":"feira","minimum_amount":1,"maximum_amount":100}""");
-        Assert.Equal("current_cycle_to_reference_vs_complete_previous_cycle", result.GetProperty("mode").GetString());
+        Assert.Equal("matched_cycle_days", result.GetProperty("mode").GetString());
         Assert.Equal(new DateTime(2026, 10, 15, 3, 0, 0, DateTimeKind.Utc), repository.Filters[0].StartUtc);
         Assert.Equal(Reference.UtcDateTime, repository.Filters[0].EndUtc);
         Assert.True(repository.Filters[0].IncludeEnd);
         Assert.Equal(new DateTime(2026, 9, 15, 3, 0, 0, DateTimeKind.Utc), repository.Filters[1].StartUtc);
-        Assert.Equal(repository.Filters[0].StartUtc, repository.Filters[1].EndUtc);
-        Assert.False(repository.Filters[1].IncludeEnd);
+        Assert.Equal(new DateTime(2026, 9, 24, 12, 0, 0, DateTimeKind.Utc), repository.Filters[1].EndUtc);
+        Assert.True(repository.Filters[1].IncludeEnd);
         Assert.False(result.GetProperty("overlapping_periods").GetBoolean());
         Assert.All(repository.Filters, filter =>
         {
@@ -35,15 +35,17 @@ public sealed class FinancialComparisonTests
         Assert.Equal(225, currentPeriod.GetProperty("elapsed_hours").GetDouble());
         Assert.Equal(10, currentPeriod.GetProperty("observed_calendar_days").GetInt64());
         Assert.True(currentPeriod.GetProperty("today_partial").GetBoolean());
-        Assert.Equal(720, result.GetProperty("previous").GetProperty("period").GetProperty("elapsed_hours").GetDouble());
-        Assert.True(result.GetProperty("different_durations").GetBoolean());
+        Assert.Equal(225, result.GetProperty("previous").GetProperty("period").GetProperty("elapsed_hours").GetDouble());
+        Assert.False(result.GetProperty("different_durations").GetBoolean());
+        Assert.True(result.GetProperty("previous").GetProperty("period").GetProperty("last_day_partial").GetBoolean());
+        Assert.False(result.GetProperty("previous").GetProperty("period").GetProperty("today_partial").GetBoolean());
         Assert.Equal(50, result.GetProperty("change").GetProperty("difference").GetDouble());
         Assert.Equal(50, result.GetProperty("change").GetProperty("percent").GetDouble());
         JsonElement normalized = result.GetProperty("normalized");
         Assert.Equal(10, normalized.GetProperty("current").GetProperty("denominator").GetInt64());
-        Assert.Equal(30, normalized.GetProperty("previous").GetProperty("denominator").GetInt64());
+        Assert.Equal(10, normalized.GetProperty("previous").GetProperty("denominator").GetInt64());
         Assert.Equal(15, normalized.GetProperty("current").GetProperty("value").GetDouble());
-        Assert.Equal(350, normalized.GetProperty("change").GetProperty("percent").GetDouble());
+        Assert.Equal(50, normalized.GetProperty("change").GetProperty("percent").GetDouble());
         Assert.Equal(repository.Filters[0], repository.GroupFilters[0]);
         Assert.Equal(repository.Filters[1], repository.GroupFilters[1]);
     }

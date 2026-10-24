@@ -20,6 +20,8 @@ public static class ExpenseComparisonTool
         properties.Remove("period");
         properties["current_period"] = period;
         properties["previous_period"] = period;
+        properties["comparison_mode"] = new { type = "STRING", @enum = new[] { "matched_cycle_days", "full_periods" },
+            description = "Padrão: ciclo em andamento contra ciclo encerrado pelo mesmo dia decorrido e horário local. full_periods somente para pedido explícito de períodos integrais. Datas explícitas e dois ciclos encerrados mantêm os intervalos pedidos." };
         properties["normalized_metric"] = new { type = "STRING", @enum = new[] { "daily", "per_expense", "active_day" } };
         properties["expense_ids"] = new { type = "ARRAY", items = new { type = "INTEGER", minimum = 1 }, minItems = 1, maxItems = 50,
             description = "IDs encontrados via expense_search para contribuições individuais calculadas. Máximo 50 distintos; cobertura somente selected_ids, não explicação completa." };
@@ -27,7 +29,8 @@ public static class ExpenseComparisonTool
         {
             name = Name,
             description = "Compara totais e contribuições de TODAS as categorias, preservando aumentos e reduções. Somente leitura. " +
-                "Sem períodos: ciclo atual até a referência versus anterior COMPLETO, sem alinhar dias/horários. " +
+                "Sem períodos: ciclo atual contra anterior até o mesmo dia decorrido do ciclo e horário de São Paulo. Dia 15 é o primeiro dia. " +
+                "O padrão também alinha current_cycle/previous_cycle ou billing_cycle 0/-1 informados. Se o ciclo encerrado for menor, limita ambos aos dias em comum e informa o corte. " +
                 "Para comparação explícita informe ambos current_period e previous_period. Mesmos filtros nos dois. " +
                 "Para o ciclo passado versus o anterior a ele: current_period billing_cycle offset -1 e previous_period billing_cycle offset -2. current_period é o primeiro período comparado, não necessariamente o ciclo em andamento. " +
                 "Retorna totais, contagens, cobertura, duração efetiva em horas e dias de calendário, diferença atual menos anterior, variação percentual sobre anterior positivo. " +
@@ -45,7 +48,7 @@ public static class ExpenseComparisonTool
     internal static async Task<JsonElement> ExecuteAsync(IExpenseSummaryRepository repository, IExpenseRepository? expenseRepository, JsonElement args,
         DateTimeOffset reference, CancellationToken cancellationToken)
     {
-        ValidateFields(args, "current_period", "previous_period", "category", "description", "minimum_amount", "maximum_amount", "normalized_metric", "expense_ids");
+        ValidateFields(args, "current_period", "previous_period", "comparison_mode", "category", "description", "minimum_amount", "maximum_amount", "normalized_metric", "expense_ids");
         int[] ids = ParseIds(args);
         if (ids.Length > 0 && expenseRepository is null) throw new InvalidOperationException("Expense repository missing.");
         bool explicitCurrent = args.TryGetProperty("current_period", out JsonElement currentPeriod);
@@ -54,8 +57,22 @@ public static class ExpenseComparisonTool
             explicitCurrent ? "previous_period" : "current_period");
         string? metric = args.TryGetProperty("normalized_metric", out _) ? RequiredString(args, "normalized_metric") : null;
         if (metric is not (null or "daily" or "per_expense" or "active_day")) throw new InvalidDataException("Invalid normalized metric.");
-        FinancialToolFilter current = ComparisonFilter(args, explicitCurrent ? currentPeriod : JsonSerializer.SerializeToElement(new { kind = "current_cycle" }), reference);
-        FinancialToolFilter previous = ComparisonFilter(args, explicitPrevious ? previousPeriod : JsonSerializer.SerializeToElement(new { kind = "previous_cycle" }), reference);
+        string? comparisonMode = args.TryGetProperty("comparison_mode", out _) ? RequiredString(args, "comparison_mode") : null;
+        if (comparisonMode is not (null or "matched_cycle_days" or "full_periods"))
+            throw FinancialToolValidation.Create(FinancialToolError.InvalidComparisonMode, "comparison_mode");
+        currentPeriod = explicitCurrent ? currentPeriod : JsonSerializer.SerializeToElement(new { kind = "current_cycle" });
+        previousPeriod = explicitPrevious ? previousPeriod : JsonSerializer.SerializeToElement(new { kind = "previous_cycle" });
+        FinancialToolFilter current = ComparisonFilter(args, currentPeriod, reference);
+        FinancialToolFilter previous = ComparisonFilter(args, previousPeriod, reference);
+        CycleComparisonAlignment? alignment = comparisonMode == "full_periods" ? null
+            : CycleComparisonAlignment.TryCreate(current, currentPeriod, previous, previousPeriod, reference);
+        if (comparisonMode == "matched_cycle_days" && alignment is null)
+            throw FinancialToolValidation.Create(FinancialToolError.InvalidComparisonMode, "comparison_mode");
+        if (alignment is not null)
+        {
+            current = alignment.Current;
+            previous = alignment.Previous;
+        }
         ExpenseSummary now = await repository.SummarizeAsync(current.Filter, cancellationToken).WaitAsync(cancellationToken);
         ExpenseSummary before = await repository.SummarizeAsync(previous.Filter, cancellationToken).WaitAsync(cancellationToken);
         IReadOnlyList<ExpenseSummaryGroup> nowGroups = await repository.GroupAsync(current.Filter, ExpenseGrouping.Category, cancellationToken).WaitAsync(cancellationToken);
@@ -85,6 +102,7 @@ public static class ExpenseComparisonTool
             }).ToArray();
         PeriodCoverage nowCoverage = Coverage(current, now);
         PeriodCoverage beforeCoverage = Coverage(previous, before);
+        bool differentDurations = nowCoverage.elapsed_hours != beforeCoverage.elapsed_hours || nowCoverage.observed_calendar_days != beforeCoverage.observed_calendar_days;
         var selectedExpenses = new List<object>();
         foreach (int id in ids)
         {
@@ -113,14 +131,24 @@ public static class ExpenseComparisonTool
         }
         return JsonSerializer.SerializeToElement(new
         {
-            mode = explicitCurrent ? "explicit_periods" : "current_cycle_to_reference_vs_complete_previous_cycle",
+            mode = alignment is not null ? "matched_cycle_days" : comparisonMode == "full_periods" ? "full_periods" : "explicit_periods",
+            alignment = alignment is null ? null : new
+            {
+                message_cycle_day = alignment.MessageCycleDay,
+                compared_cycle_day = alignment.ComparedCycleDay,
+                limited_by_shorter_cycle = alignment.LimitedByShorterCycle,
+                local_time_adjusted = alignment.LocalTimeAdjusted,
+                definition = "Mesmo dia decorrido a partir do dia 15 (primeiro dia) e horário local nos dois ciclos. Se o ciclo encerrado for menor, ambos são limitados aos dias em comum. Horário inexistente usa o primeiro instante válido seguinte; horário repetido usa a primeira ocorrência."
+            },
             current = new { amount = Amount(now), period = nowCoverage },
             previous = new { amount = Amount(before), period = beforeCoverage },
             change = Change(now, before), contributions,
             selected_expenses = selectedExpenses, selected_expenses_coverage = "selected_ids_only_not_complete_explanation",
             selected_expenses_definition = "Cada ID contribui seu valor quando pertence ao filtro e período, zero quando não pertence. Diferença = contribuição atual menos anterior; ID em ambos tem diferença zero. Pontos percentuais usam o total anterior bruto positivo de todo o filtro. Não some nem derive números pelo modelo.",
-            different_durations = nowCoverage.elapsed_hours != beforeCoverage.elapsed_hours || nowCoverage.observed_calendar_days != beforeCoverage.observed_calendar_days,
-            duration_warning = "Compare as coberturas: totais não foram normalizados nem dias/horários alinhados. Dias de calendário não são dias completos decorridos.",
+            different_durations = differentDurations,
+            duration_warning = !differentDurations ? null : alignment is null
+                ? "Intervalos explícitos ou integrais preservados; totais não foram normalizados. Dias de calendário não são dias completos decorridos."
+                : "Totais do mesmo dia decorrido e horário local, com último dia parcial. Informe os cortes e eventual limite por ciclo menor; mudanças históricas de fuso podem causar durações UTC diferentes.",
             normalized = metric is null ? null : Normalized(metric, current, now, previous, before),
             filters = new { category = current.Filter.Category?.ToString(), description = current.Filter.Description,
                 minimum_amount = current.Filter.MinimumAmount, maximum_amount = current.Filter.MaximumAmount },
@@ -193,20 +221,21 @@ public static class ExpenseComparisonTool
 
     internal sealed record PeriodCoverage(string? requested_start_local, string? requested_end_local_inclusive,
         DateTime? observed_start_utc, DateTime observed_end_utc, DateTimeOffset? observed_start_local, DateTimeOffset observed_end_local,
-        bool observed_end_inclusive, long observed_calendar_days, double? elapsed_hours, bool today_partial, bool observed_empty, string time_zone);
+        bool observed_end_inclusive, long observed_calendar_days, double? elapsed_hours, bool today_partial, bool last_day_partial, bool observed_empty, string time_zone);
 
     internal static PeriodCoverage Coverage(FinancialToolFilter parsed, ExpenseSummary summary)
     {
         DateTime? start = parsed.Filter.StartUtc ?? summary.FirstDateUtc;
         DateOnly? startDate = parsed.Start ?? (summary.FirstDateUtc is { } first ? DateTimeConverter.GetBusinessDate(first) : null);
-        DateOnly endDate = parsed.Filter.IncludeEnd ? parsed.Today : parsed.End!.Value;
+        DateOnly endDate = DateTimeConverter.GetBusinessDate(parsed.Filter.IncludeEnd ? parsed.Filter.EndUtc : parsed.Filter.EndUtc.AddTicks(-1));
         long days = startDate is { } date ? Math.Max(0, endDate.DayNumber - date.DayNumber + 1) : 0;
         TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
         return new PeriodCoverage(parsed.Start?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), parsed.End?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             start, parsed.Filter.EndUtc, start is { } value ? TimeZoneInfo.ConvertTime(new DateTimeOffset(value), zone) : null,
             TimeZoneInfo.ConvertTime(new DateTimeOffset(parsed.Filter.EndUtc), zone), parsed.Filter.IncludeEnd, days,
             start is { } firstUtc ? Math.Max(0, (parsed.Filter.EndUtc - firstUtc).TotalHours) : null,
-            parsed.Filter.IncludeEnd && days > 0, start > parsed.Filter.EndUtc, "America/Sao_Paulo");
+            parsed.Filter.IncludeEnd && endDate == parsed.Today && days > 0, parsed.Filter.IncludeEnd && days > 0,
+            start > parsed.Filter.EndUtc, "America/Sao_Paulo");
     }
 
     private static object Normalized(string metric, FinancialToolFilter current, ExpenseSummary now, FinancialToolFilter previous, ExpenseSummary before)
@@ -217,7 +246,7 @@ public static class ExpenseComparisonTool
         return new
         {
             kind = metric,
-            definition = metric switch { "daily" => "Soma bruta / dias de calendário observados, incluindo dias sem registros e hoje inteiro no denominador (registros de hoje parciais), sem dias futuros.",
+            definition = metric switch { "daily" => "Soma bruta / dias de calendário da cobertura observada, incluindo dias sem registros e o último dia inteiro no denominador mesmo quando parcial, sem dias futuros.",
                 "per_expense" => "Soma bruta / quantidade de despesas filtradas.", _ => "Soma bruta / quantidade de datas locais distintas com registros filtrados." },
             current = new { denominator = n, value = Rounded(currentValue), value_brl = Money(currentValue) },
             previous = new { denominator = b, value = Rounded(previousValue), value_brl = Money(previousValue) },

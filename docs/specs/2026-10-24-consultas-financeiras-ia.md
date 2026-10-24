@@ -4,6 +4,8 @@ Data: 2026-10-24.
 
 Status: entendimento funcional e fronteiras de teste confirmados pelo usuário; implementação não iniciada. Entrega em uma única PR, incluindo consultas, integração Gemini, `/ai` e `/model`.
 
+Revisão funcional posterior solicitada pelo usuário: a comparação padrão entre ciclo em andamento e ciclo encerrado passa a usar o mesmo dia decorrido e horário local. Essa decisão substitui a comparação inicial com o ciclo anterior completo; pedidos explícitos de períodos integrais ou datas mantêm seus intervalos.
+
 Prioridade: concluir este modo de consultas antes de retomar a importação de notas por foto. Não desenvolver as duas funcionalidades em paralelo. As decisões abaixo sobre a base Gemini e seleção de modelo passam a orientar sua primeira implementação; o processamento de imagens permanece fora desta entrega.
 
 ## Problem Statement
@@ -52,7 +54,7 @@ O webhook aceita o `/ai` e confirma o recebimento antes da análise. A execuçã
 26. Como usuário, quero que “este mês” use o ciclo financeiro de 15 a 14, para manter a convenção do bot.
 27. Como usuário, quero que “mês passado” use o ciclo anterior, para comparar períodos coerentes com essa convenção.
 28. Como usuário, quero incluir hoje até o instante do comando nas consultas em andamento, para considerar os registros já existentes naquele momento.
-29. Como usuário, quero comparar inicialmente o ciclo atual em andamento com o anterior completo, para usar uma regra simples.
+29. Como usuário, quero comparar o ciclo atual em andamento com o anterior até o mesmo dia decorrido e horário local, para usar janelas comparáveis.
 30. Como usuário, quero ser avisado quando os períodos têm durações diferentes, para interpretar corretamente seus totais.
 31. Como usuário, quero que períodos explicitamente solicitados sejam respeitados, para controlar a comparação quando necessário.
 32. Como usuário, quero consultar um mês inteiro do calendário quando o pedir expressamente, para não receber um ciclo financeiro no lugar desse mês.
@@ -119,7 +121,7 @@ O webhook aceita o `/ai` e confirma o recebimento antes da análise. A execuçã
 - Pedidos explícitos de mês do calendário, como “outubro inteiro”, usam esse mês, não o ciclo. Sem ano, usar o ano da mensagem. Quando ainda em andamento, informar o intervalo solicitado e o corte efetivo até a referência; não contar dias futuros como dias decorridos.
 - “Última semana” corresponde aos sete dias completos anteriores à data local da mensagem, excluindo hoje. Não reutilizar essa definição para expressões que indiquem expressamente outra janela ou um intervalo de datas.
 - Respeitar intervalos e comparações explicitamente pedidos. A resposta sempre informa os períodos efetivamente considerados; quando houver período solicitado maior que o observado, distinguir ambos.
-- Comparação padrão: ciclo atual até a referência versus ciclo anterior completo. A aplicação fornece datas, durações e indicação de período em andamento para a IA destacar a diferença de cobertura. Não alinhar automaticamente dias decorridos ou horário do último dia.
+- Comparação padrão: ciclo atual versus anterior até o mesmo dia decorrido e horário de São Paulo, contando o dia 15 como primeiro. A aplicação resolve os cortes inclusivos e os aplica a totais, categorias, médias e contribuições. Se o ciclo encerrado for menor, limita ambos aos dias em comum e informa esse corte. Datas explícitas, dois ciclos encerrados e pedidos de períodos integrais preservam suas janelas. Offsets históricos e horários inexistentes/repetidos são tratados pela aplicação; durações UTC podem diferir mesmo com os dias alinhados.
 - Comparar períodos de durações diferentes sem normalizar silenciosamente os totais. Quando o usuário pedir uma métrica normalizada, calcular a métrica correspondente na aplicação e informar sua base.
 - Média diária usa todos os dias do intervalo efetivamente considerado, inclusive dias sem registros. Para período em andamento, contar somente até hoje, incluindo hoje como um dia inteiro no denominador e explicitando que os registros desse dia são parciais. Não usar dias futuros nem frações de dia no denominador dessa média.
 - Média por despesa usa a quantidade de despesas; média por dia com registros usa a quantidade desses dias. Resultados de média carregam total, denominador e sua definição. Não deixar o modelo escolher livremente outra fórmula para a mesma métrica.
@@ -176,7 +178,7 @@ O webhook aceita o `/ai` e confirma o recebimento antes da análise. A execuçã
 - Reutilizar `WebApplicationFactory`, repositórios em memória, captura HTTP por `HttpMessageHandler`, captura de logs e `TimeProvider` controlado. A fronteira nova essencial é o contrato da integração IA, substituível por respostas roteirizadas nos testes do coordenador.
 - Testar ferramentas financeiras com dados conhecidos: filtros, agrupamentos por categoria e tempo, totais, contagens, ranking com empates, continuidade de páginas, médias e denominadores, diferenças, contribuições positivas e negativas, bases não positivas e dados legados problemáticos. Totais não podem depender do tamanho de uma página.
 - Cobrir ciclo de 15 a 14, referência original da mensagem, fuso de São Paulo, limites inclusivo/exclusivo, mudança de mês/ano, fevereiro bissexto e offsets históricos. Verificar mês de calendário, ano omitido, sete dias completos anteriores e corte de hoje.
-- Conferir comparação atual parcial versus anterior completo, aviso de durações diferentes e respeito a pedidos explícitos. Nas médias, testar dias sem registros, hoje incluído, dias futuros excluídos e apresentação da base usada.
+- Conferir comparação por dia decorrido e horário local, corte do último dia em ambos os ciclos, meses com menos dias, offsets históricos, preservação da referência e respeito a pedidos explícitos de datas ou períodos integrais. Nas médias, testar dias sem registros, denominadores das coberturas efetivas, dias futuros excluídos e apresentação da base usada.
 - Testar uma execução roteirizada com várias consultas e resposta final; outra execução não herda contexto. Verificar ausência de teto artificial de ferramentas, preservando prazo total mesmo com várias chamadas.
 - Simular ferramentas desconhecidas, parâmetros inválidos, tentativas de escrita, SQL, instruções embutidas em descrições e respostas de protocolo inválidas. Nenhuma delas deve alcançar uma operação de persistência não autorizada.
 - Simular quota, HTTP não exitoso, bloqueio, transporte, timeout e falha da explicação após consultas concluídas. Verificar uma única tentativa, ausência de fallback e de relatório financeiro alternativo, aviso seguro quando possível e nenhum envio parcial.

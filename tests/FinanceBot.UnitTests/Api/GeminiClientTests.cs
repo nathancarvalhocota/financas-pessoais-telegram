@@ -80,7 +80,9 @@ public sealed class GeminiClientTests
         Assert.Equal(new[] { "daily", "per_expense", "active_day" }, comparison.GetProperty("normalized_metric").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
         Assert.Single(declarations[3].GetProperty("parameters").GetProperty("properties").EnumerateObject());
         Assert.Equal("reduce_filtered_total", Assert.Single(declarations[4].GetProperty("parameters").GetProperty("properties").GetProperty("operation").GetProperty("enum").EnumerateArray()).GetString());
-        Assert.Contains("anterior COMPLETO", prompt);
+        Assert.Contains("mesmo dia decorrido do ciclo", prompt);
+        Assert.Contains("full_periods somente", prompt);
+        Assert.Equal(new[] { "matched_cycle_days", "full_periods" }, comparison.GetProperty("comparison_mode").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
         Assert.Contains("positivas E negativas", prompt);
         Assert.Contains("observação dos registros", prompt);
         Assert.Contains("recomendação como possibilidade", prompt);

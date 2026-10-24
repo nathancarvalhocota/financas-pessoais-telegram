@@ -4,7 +4,7 @@ internal enum FinancialToolError
 {
     UnsupportedTool, UnsupportedOperation, InvalidObject, InvalidField, DuplicateField, MissingPeriod,
     UnsupportedPeriod, InvalidCycleOffset, InvalidDateRange, InvalidCategory, InvalidAmountRange,
-    InvalidString, InvalidInteger, InvalidDate, InvalidAmount, MissingComparisonPeriod
+    InvalidString, InvalidInteger, InvalidDate, InvalidAmount, MissingComparisonPeriod, InvalidComparisonMode
 }
 
 internal static class FinancialToolValidation
@@ -12,7 +12,7 @@ internal static class FinancialToolValidation
     private static readonly object ErrorKey = new(), FieldKey = new(), ToolKey = new();
     private static readonly string[] KnownFields = ["period", "kind", "offset", "month", "year", "start", "end",
         "category", "description", "minimum_amount", "maximum_amount", "group_by", "average", "current_period",
-        "previous_period", "normalized_metric", "expense_ids", "operation", "reduction_percent", "order", "page_size",
+        "previous_period", "comparison_mode", "normalized_metric", "expense_ids", "operation", "reduction_percent", "order", "page_size",
         "after", "query_key", "id", "date_utc", "amount"];
 
     internal static InvalidDataException Create(FinancialToolError error, string? field = null)
@@ -56,6 +56,7 @@ internal static class FinancialToolValidation
         FinancialToolError.InvalidDate => "A date is invalid; tool dates must use YYYY-MM-DD.",
         FinancialToolError.InvalidAmount => "An amount must be a finite non-negative number.",
         FinancialToolError.MissingComparisonPeriod => "Explicit comparisons require both current_period and previous_period.",
+        FinancialToolError.InvalidComparisonMode => "Comparison mode must be full_periods, or matched_cycle_days for a current billing cycle compared with a closed billing cycle.",
         _ => "Financial tool validation failed."
     };
 }
