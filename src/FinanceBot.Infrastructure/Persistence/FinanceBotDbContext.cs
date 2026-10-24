@@ -1,5 +1,6 @@
 using FinanceBot.Domain.CategoryLimits;
 using FinanceBot.Domain.Expenses;
+using FinanceBot.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -16,11 +17,23 @@ public sealed class FinanceBotDbContext : DbContext
 
     public DbSet<CategoryLimit> CategoryLimits => Set<CategoryLimit>();
 
+    public DbSet<ModelSelection> ModelSelections => Set<ModelSelection>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
         ConfigurePurchase(modelBuilder.Entity<Expense>());
         ConfigureCategoryLimit(modelBuilder.Entity<CategoryLimit>());
+        ConfigureModelSelection(modelBuilder.Entity<ModelSelection>());
+    }
+
+    private static void ConfigureModelSelection(EntityTypeBuilder<ModelSelection> configuration)
+    {
+        configuration.ToTable("model_selection", table => table.HasCheckConstraint("CK_model_selection_global", "id = 1"));
+        configuration.HasKey(selection => selection.Id);
+        configuration.Property(selection => selection.Id).HasColumnName("id").ValueGeneratedNever();
+        configuration.Property(selection => selection.Model).HasColumnName("model").HasMaxLength(50).IsRequired();
+        configuration.HasData(ModelSelection.Create(ModelCatalog.DefaultModel));
     }
 
     private static void ConfigurePurchase(EntityTypeBuilder<Expense> expenseConfiguration)

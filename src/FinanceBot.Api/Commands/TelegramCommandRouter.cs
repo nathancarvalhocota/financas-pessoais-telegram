@@ -3,6 +3,7 @@ using FinanceBot.Api.Commands.Parsing;
 using FinanceBot.Api.Commands.Formatting;
 using FinanceBot.Domain.Expenses;
 using FinanceBot.Domain.CategoryLimits;
+using FinanceBot.Domain.Models;
 
 namespace FinanceBot.Api.Commands;
 
@@ -12,27 +13,32 @@ public sealed class TelegramCommandRouter
     private readonly ListExpensesCommandHandler _listExpensesCommandHandler;
     private readonly DeleteExpenseCommandHandler _deleteExpenseCommandHandler;
     private readonly CategoryLimitCommandHandler _categoryLimitCommandHandler;
+    private readonly ModelSelectionCommandHandler _modelSelectionCommandHandler;
 
     public TelegramCommandRouter(
         RegisterExpenseCommandHandler registerExpenseCommandHandler,
         ListExpensesCommandHandler listExpensesCommandHandler,
         DeleteExpenseCommandHandler deleteExpenseCommandHandler,
-        CategoryLimitCommandHandler categoryLimitCommandHandler)
+        CategoryLimitCommandHandler categoryLimitCommandHandler,
+        ModelSelectionCommandHandler modelSelectionCommandHandler)
     {
         _registerExpenseCommandHandler = registerExpenseCommandHandler;
         _listExpensesCommandHandler = listExpensesCommandHandler;
         _deleteExpenseCommandHandler = deleteExpenseCommandHandler;
         _categoryLimitCommandHandler = categoryLimitCommandHandler;
+        _modelSelectionCommandHandler = modelSelectionCommandHandler;
     }
 
     public TelegramCommandRouter(
         IExpenseRepository expenseRepository,
-        ICategoryLimitRepository categoryLimitRepository)
+        ICategoryLimitRepository categoryLimitRepository,
+        IModelSelectionRepository modelSelectionRepository)
         : this(
             new RegisterExpenseCommandHandler(expenseRepository, categoryLimitRepository),
             new ListExpensesCommandHandler(expenseRepository),
             new DeleteExpenseCommandHandler(expenseRepository),
-            new CategoryLimitCommandHandler(expenseRepository, categoryLimitRepository, TimeProvider.System))
+            new CategoryLimitCommandHandler(expenseRepository, categoryLimitRepository, TimeProvider.System),
+            new ModelSelectionCommandHandler(modelSelectionRepository))
     {
     }
 
@@ -60,6 +66,9 @@ public sealed class TelegramCommandRouter
                 command.Text,
                 cancellationToken)),
             "/start" => TelegramCommandMessages.Start,
+            "/model" => ModelSelectionFormatter.Format(await _modelSelectionCommandHandler.HandleAsync(
+                command.Text,
+                cancellationToken)),
             "/info" => TelegramCommandMessages.Info,
             _ => TelegramCommandMessages.UnknownCommand
         };

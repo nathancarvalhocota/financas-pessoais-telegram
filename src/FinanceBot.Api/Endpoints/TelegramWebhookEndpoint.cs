@@ -79,6 +79,7 @@ public static class TelegramWebhookEndpoint
                 "/listar" => "/listar",
                 "/deletar" => "/deletar",
                 "/limite" => "/limite",
+                "/model" => "/model",
                 "/start" => "/start",
                 "/info" => "/info",
                 _ => null

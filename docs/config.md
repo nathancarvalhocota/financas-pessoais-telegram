@@ -42,6 +42,8 @@ dotnet run --project src/FinanceBot.Api
 
 Durante cada inicialização, a API verifica as migrations quando o banco é relacional e aplica apenas as pendentes. As migrations já registradas no banco não são reaplicadas. Se o PostgreSQL responder `57P03` durante esse passo, a API faz até quatro tentativas, esperando 2, 4 e 8 segundos entre elas. São até 14 segundos de espera, além do tempo das operações. Outros erros falham imediatamente; se as tentativas se esgotarem, a API registra a falha e não termina de iniciar. O retry se limita ao startup e não exige novas variáveis ou secrets.
 
+A migration `AddGlobalModelSelection` acrescenta apenas a tabela `model_selection` e a seleção inicial `gemini-3.8-flash`. A escolha passa a ser mantida por `/model`, é compartilhada entre os chats autorizados e não é sobrescrita em reinícios. Não há nova credencial ou variável para esse comando, que não chama Gemini. As tabelas e os mapeamentos de compras e limites permanecem preservados.
+
 O endpoint de saúde local fica em `http://localhost:5000/health`. Ele retorna `ok` quando a API está atendendo, mas não testa a conexão com o banco a cada chamada.
 
 ## Expor o webhook localmente
@@ -72,6 +74,7 @@ compra - Registrar uma despesa
 listar - Consultar despesas
 deletar - Remover uma despesa pelo ID
 limite - Consultar ou definir limite por categoria
+model - Consultar ou trocar o modelo global de IA
 info - Exibir ajuda
 ```
 
@@ -224,7 +227,7 @@ Em `Production`, `appsettings.Production.json` configura `Microsoft.EntityFramew
 
 No Railway, abra o serviço da **API**, selecione o deployment e consulte os logs de execução. **Build Logs** mostram a compilação; os logs do serviço **PostgreSQL** mostram o banco. Para pesquisar serviços e períodos, use **Observability / Log Explorer**. O Railway captura a saída padrão e a saída de erro dos serviços. [Railway: logs](https://docs.railway.com/observability/logs).
 
-Os logs usam `ILogger` e a saída de console padrão. `TelegramWebhookCompleted` registra o identificador HTTP existente (`RequestId`), duração monotônica em milissegundos (`DurationMs`), etapa (`Stage`), resultado (`Outcome`) e comando reconhecido (`Command`), quando aplicável. Os resultados são `ignored` para update sem conteúdo/chat válido ou chat não autorizado, `rejected` para autenticação recusada, `processed` para execução concluída e `failed` para falha inesperada de execução. O comando é limitado aos seis nomes implementados; texto, argumentos e comandos desconhecidos não são registrados. `processed` não comprova entrega: o sender pode registrar um erro HTTP e retornar normalmente, ou lançar uma falha de transporte capturada pelo endpoint, mantendo HTTP 200 depois da operação.
+Os logs usam `ILogger` e a saída de console padrão. `TelegramWebhookCompleted` registra o identificador HTTP existente (`RequestId`), duração monotônica em milissegundos (`DurationMs`), etapa (`Stage`), resultado (`Outcome`) e comando reconhecido (`Command`), quando aplicável. Os resultados são `ignored` para update sem conteúdo/chat válido ou chat não autorizado, `rejected` para autenticação recusada, `processed` para execução concluída e `failed` para falha inesperada de execução. O comando é limitado aos sete nomes implementados; texto, argumentos e comandos desconhecidos não são registrados. `processed` não comprova entrega: o sender pode registrar um erro HTTP e retornar normalmente, ou lançar uma falha de transporte capturada pelo endpoint, mantendo HTTP 200 depois da operação.
 
 Os nomes acima identificam eventos estruturados; o console padrão pode mostrar apenas o número do evento. Para localizar o processamento no Railway, busque a categoria `TelegramWebhook` com `[1001]` ou o texto `Telegram webhook processing completed`. Para o banco, busque `[1100]`, `[1101]`, `[1102]` e `[1103]`. O evento de retry contém o texto `Database temporarily unavailable`.
 

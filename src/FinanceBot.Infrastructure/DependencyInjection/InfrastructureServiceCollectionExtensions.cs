@@ -1,5 +1,6 @@
 using FinanceBot.Domain.Expenses;
 using FinanceBot.Domain.CategoryLimits;
+using FinanceBot.Domain.Models;
 using FinanceBot.Infrastructure.Persistence;
 using FinanceBot.Infrastructure.Repositories;
 using Microsoft.Extensions.Configuration;
@@ -30,6 +31,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<ICategoryLimitRepository, CategoryLimitRepository>();
+        services.AddScoped<IModelSelectionRepository, ModelSelectionRepository>();
 
         return services;
     }

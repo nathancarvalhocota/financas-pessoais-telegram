@@ -31,5 +31,9 @@ internal static class TelegramCommandMessages
         "/limite <CATEGORIA>\n" +
         "Consulta o limite definido e o gasto atual do mês.\n" +
         "Ex: /limite Mercado\n\n" +
+        "/model [<modelo>]\n" +
+        "Consulta ou troca o modelo global para todos os chats autorizados.\n" +
+        "Sem argumentos, mostra a seleção e os modelos disponíveis.\n" +
+        "Ex: /model gemini-3.8-flash\n\n" +
         "Categorias: Educacao, Lazer, Lanches, Uber, Mercado, Moto, Compras, Outros, Estetica, Limpeza, Saude";
 }

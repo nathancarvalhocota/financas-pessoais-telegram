@@ -12,11 +12,13 @@ builder.Services.AddScoped<RegisterExpenseCommandHandler>();
 builder.Services.AddScoped<ListExpensesCommandHandler>();
 builder.Services.AddScoped<DeleteExpenseCommandHandler>();
 builder.Services.AddScoped<CategoryLimitCommandHandler>();
+builder.Services.AddScoped<ModelSelectionCommandHandler>();
 builder.Services.AddScoped<TelegramCommandRouter>(serviceProvider => new TelegramCommandRouter(
     serviceProvider.GetRequiredService<RegisterExpenseCommandHandler>(),
     serviceProvider.GetRequiredService<ListExpensesCommandHandler>(),
     serviceProvider.GetRequiredService<DeleteExpenseCommandHandler>(),
-    serviceProvider.GetRequiredService<CategoryLimitCommandHandler>()));
+    serviceProvider.GetRequiredService<CategoryLimitCommandHandler>(),
+    serviceProvider.GetRequiredService<ModelSelectionCommandHandler>()));
 builder.Services.AddTelegramMessaging(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 
