@@ -70,6 +70,7 @@ public sealed class TelegramCommandRouter
                 command.Text,
                 cancellationToken)),
             "/info" => TelegramCommandMessages.Info,
+            "/ai" => TelegramCommandMessages.AiUsage,
             _ => TelegramCommandMessages.UnknownCommand
         };
     }

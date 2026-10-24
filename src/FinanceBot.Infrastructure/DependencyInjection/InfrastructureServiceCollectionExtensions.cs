@@ -30,6 +30,7 @@ public static class InfrastructureServiceCollectionExtensions
         });
 
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
+        services.AddScoped<IExpenseSummaryRepository, ExpenseSummaryRepository>();
         services.AddScoped<ICategoryLimitRepository, CategoryLimitRepository>();
         services.AddScoped<IModelSelectionRepository, ModelSelectionRepository>();
 

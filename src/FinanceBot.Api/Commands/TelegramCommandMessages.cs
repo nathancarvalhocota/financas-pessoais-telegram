@@ -6,6 +6,8 @@ internal static class TelegramCommandMessages
 
     public const string UnknownCommand = "Comando não reconhecido. Use /info para ver os comandos disponíveis.";
 
+    public const string AiUsage = "Uso correto: /ai <pergunta>. Exemplo: /ai Quanto gastei neste mês?";
+
     public const string Info =
         "FinanceBot - Comandos disponíveis:\n\n" +
         "/compra <VALOR>, <DESCRICAO>, <CATEGORIA>\n" +
@@ -31,6 +33,9 @@ internal static class TelegramCommandMessages
         "/limite <CATEGORIA>\n" +
         "Consulta o limite definido e o gasto atual do mês.\n" +
         "Ex: /limite Mercado\n\n" +
+        "/ai <pergunta>\n" +
+        "Consulta totais e contagens de despesas por período com IA. Cada pergunta é independente.\n" +
+        "Ex: /ai Quanto gastei neste mês?\n\n" +
         "/model [<modelo>]\n" +
         "Consulta ou troca o modelo global para todos os chats autorizados.\n" +
         "Sem argumentos, mostra a seleção e os modelos disponíveis.\n" +

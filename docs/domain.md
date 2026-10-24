@@ -20,6 +20,14 @@ Filtros com datas explícitas aceitam os dois dias informados. As consultas usam
 
 No ciclo de 15/04 a 14/05, o fim exclusivo da consulta é o início de 15/05 em São Paulo. As datas apresentadas nos cabeçalhos e alertas continuam inclusivas. A listagem conserva a ordenação decrescente recebida do repositório e exibe o instante UTC de cada compra sem conversão para São Paulo: por exemplo, uma compra de 15/05/2026 às 02:59 UTC ainda pertence ao dia 14/05 no calendário de negócio e aparece como `15/05 02:59`.
 
+## Períodos e totais do modo IA
+
+O modo `/ai` consulta totais e contagens com referência fixa na data original da mensagem. O fallback sem data captura uma única vez o relógio UTC. Datas de negócio usam São Paulo, convertendo cada limite local para UTC com seu offset histórico. Uma meia-noite inexistente por horário de verão usa o primeiro instante válido daquele dia; em ambiguidade, usa o primeiro instante correspondente.
+
+Ciclo atual segue a regra de 15 a 14 e usa corte inclusivo no instante da referência. Ciclo anterior é completo, com fim exclusivo no início do ciclo atual. Mês de calendário explícito respeita o mês solicitado; sem ano, usa o ano local da mensagem. Última semana são os sete dias completos anteriores a hoje. Intervalos explícitos têm datas inclusivas e consulta com fim exclusivo no início do dia seguinte. Para períodos em andamento, o fim efetivo é a referência inclusiva; períodos inteiramente futuros têm cobertura observada vazia. Todo o histórico anterior à referência é consultável sem início artificial. O resultado leva limites pedidos, limites observados, fuso e indicação de andamento.
+
+A agregação no banco considera todo o conjunto filtrado, sem paginação. Conta registros separadamente da soma, distinguindo ausência de registros e soma zero. Registros legados com valores não positivos/não finitos, categoria inválida ou descrição vazia não são alterados ou descartados: produzem indicação de dados não confiáveis, sem soma apresentada como válida. Soma não finita também é recusada. Valores monetários confiáveis são arredondados para dois decimais com empate para o par e formatados em pt-BR pela aplicação; a IA não calcula somas. O modo não escreve despesas nem limites.
+
 ## Limites por categoria
 
 Há no máximo um limite por categoria. Um valor positivo define ou atualiza o limite; `0` remove o existente. A consulta e o progresso após uma compra usam os gastos daquela categoria no ciclo corrente.

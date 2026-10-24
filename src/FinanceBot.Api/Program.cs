@@ -3,6 +3,7 @@ using FinanceBot.Api.Commands.Handlers;
 using FinanceBot.Api.Configuration;
 using FinanceBot.Api.Endpoints;
 using FinanceBot.Api.Messaging;
+using FinanceBot.Api.Ai;
 using FinanceBot.Infrastructure.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -20,6 +21,7 @@ builder.Services.AddScoped<TelegramCommandRouter>(serviceProvider => new Telegra
     serviceProvider.GetRequiredService<CategoryLimitCommandHandler>(),
     serviceProvider.GetRequiredService<ModelSelectionCommandHandler>()));
 builder.Services.AddTelegramMessaging(builder.Configuration);
+builder.Services.AddAiQueries(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 
 WebApplication app = builder.Build();

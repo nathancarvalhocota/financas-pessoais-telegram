@@ -22,6 +22,7 @@ dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Po
 dotnet user-secrets set "Telegram:BotToken" "SEU_TOKEN" --project src/FinanceBot.Api
 dotnet user-secrets set "Telegram:WebhookSecret" "<WEBHOOK_SECRET>" --project src/FinanceBot.Api
 dotnet user-secrets set "Telegram:AllowedChatIds:0" "SEU_CHAT_ID" --project src/FinanceBot.Api
+dotnet user-secrets set "Ai:ApiKey" "<GEMINI_API_KEY>" --project src/FinanceBot.Api
 ```
 
 Para permitir mais de um chat, configure índices adicionais: `Telegram:AllowedChatIds:1`, `Telegram:AllowedChatIds:2` e assim por diante. O webhook ignora mensagens de chats que não estejam nessa lista.
@@ -45,6 +46,21 @@ Durante cada inicialização, a API verifica as migrations quando o banco é rel
 A migration `AddGlobalModelSelection` acrescenta apenas a tabela `model_selection` e a seleção inicial `gemini-3.8-flash`. A escolha passa a ser mantida por `/model`, é compartilhada entre os chats autorizados e não é sobrescrita em reinícios. Não há nova credencial ou variável para esse comando, que não chama Gemini. As tabelas e os mapeamentos de compras e limites permanecem preservados.
 
 O endpoint de saúde local fica em `http://localhost:5000/health`. Ele retorna `ok` quando a API está atendendo, mas não testa a conexão com o banco a cada chamada.
+
+## Configurar consultas Gemini
+
+`/ai` usa `Ai:ApiKey` (variável `Ai__ApiKey`) e o modelo global de `/model`. A chave é enviada em header ao endpoint Gemini, sem loggers HTTP automáticos. A configuração de IA é independente dos comandos antigos: sem chave, uma tentativa de `/ai` falha com aviso operacional quando ainda há tempo. A API não verifica a chave nem chama o provedor na inicialização. Use uma conta configurada para a modalidade gratuita; esta implementação não habilita cobrança nem muda automaticamente de modelo. Antes da liberação, verifique manualmente ferramentas, disponibilidade gratuita, qualidade, concisão e latência de cada modelo na conta. Os testes automatizados não fazem essas chamadas.
+
+Opções técnicas, sem comandos novos:
+
+| Chave (variável de ambiente) | Padrão e limites |
+|---|---|
+| `Ai:TimeoutSeconds` (`Ai__TimeoutSeconds`) | 60; inteiro de 1 a 3600, prazo total desde aceitação, incluindo fila e envio |
+| `Ai:QueueCapacity` (`Ai__QueueCapacity`) | 64 trabalhos aguardando; 1 a 4096; um worker por instância |
+| `Ai:DeduplicationCapacity` (`Ai__DeduplicationCapacity`) | 4096 updates reconhecíveis; 1 a 100000 |
+| `Ai:DeduplicationMinutes` (`Ai__DeduplicationMinutes`) | 10 minutos; 1 a 1440; entradas antigas também saem ao atingir a capacidade |
+
+Fila cheia não aceita a tentativa e retorna aviso. Reinícios perdem trabalhos, histórico transitório e deduplicação. Não há retomada ou garantia de entrega; o timeout cancela o trabalho e não inicia envio depois do prazo. Um envio já aceito pelo Telegram não pode ser recolhido. O cliente Gemini limita cada requisição e resposta a 1 MiB: exceder o orçamento encerra a tentativa explicitamente, sem truncar ou apresentar amostra como total. Não há retry ou fallback.
 
 ## Expor o webhook localmente
 
@@ -75,6 +91,7 @@ listar - Consultar despesas
 deletar - Remover uma despesa pelo ID
 limite - Consultar ou definir limite por categoria
 model - Consultar ou trocar o modelo global de IA
+ai - Consultar totais e contagens de despesas com IA
 info - Exibir ajuda
 ```
 
@@ -155,6 +172,7 @@ Na primeira ativação da versão que exige o header, siga o roteiro de ativaç�
 | `Telegram__AllowedChatIds__1` | Segundo chat, se necessário; continue os índices para outros |
 | `ConnectionStrings__DefaultConnection` | Conexão PostgreSQL compatível com Npgsql |
 | `Telegram__WebhookSecret` | Secret obrigatório; deve corresponder ao `secret_token` registrado no Telegram |
+| `Ai__ApiKey` | Chave Gemini para `/ai`; guardar como secret, nunca no repositório |
 
 Preserve a conexão existente se ela já funciona. Um exemplo de formato Npgsql é `Host=<HOST>;Port=<PORTA>;Database=<BANCO>;Username=<USUARIO>;Password=<SENHA>`. Não substitua automaticamente essa configuração por uma URL de conexão de outro formato.
 
@@ -211,7 +229,7 @@ Para evitar que a API passe a exigir o header antes de o Telegram enviá-lo:
 5. Consulte `getWebhookInfo`, compare eventuais erros com o horário da publicação e teste `/start` novamente.
 6. Confira que uma chamada direta ao webhook sem o secret recebe HTTP 401, sem executar comando nem enviar resposta. Esse comportamento também está coberto por testes automatizados.
 
-Se a versão que exige o header já estiver publicada, confira e aplique as opções necessárias e registre no Telegram o mesmo secret para restabelecer as entregas. Preserve a fila de atualizações; o bot ainda não tem proteção contra execução duplicada de um mesmo update.
+Se a versão que exige o header já estiver publicada, confira e aplique as opções necessárias e registre no Telegram o mesmo secret para restabelecer as entregas. Preserve a fila de atualizações; somente /ai reconhece reentregas temporariamente em memória; os comandos financeiros antigos continuam sem essa proteção.
 
 Para desenvolvimento local, acrescente `Telegram:WebhookSecret` aos User Secrets da API e registre o túnel com esse valor. Exemplo com marcador:
 
@@ -227,7 +245,7 @@ Em `Production`, `appsettings.Production.json` configura `Microsoft.EntityFramew
 
 No Railway, abra o serviço da **API**, selecione o deployment e consulte os logs de execução. **Build Logs** mostram a compilação; os logs do serviço **PostgreSQL** mostram o banco. Para pesquisar serviços e períodos, use **Observability / Log Explorer**. O Railway captura a saída padrão e a saída de erro dos serviços. [Railway: logs](https://docs.railway.com/observability/logs).
 
-Os logs usam `ILogger` e a saída de console padrão. `TelegramWebhookCompleted` registra o identificador HTTP existente (`RequestId`), duração monotônica em milissegundos (`DurationMs`), etapa (`Stage`), resultado (`Outcome`) e comando reconhecido (`Command`), quando aplicável. Os resultados são `ignored` para update sem conteúdo/chat válido ou chat não autorizado, `rejected` para autenticação recusada, `processed` para execução concluída e `failed` para falha inesperada de execução. O comando é limitado aos sete nomes implementados; texto, argumentos e comandos desconhecidos não são registrados. `processed` não comprova entrega: o sender pode registrar um erro HTTP e retornar normalmente, ou lançar uma falha de transporte capturada pelo endpoint, mantendo HTTP 200 depois da operação.
+Os logs usam `ILogger` e a saída de console padrão. `TelegramWebhookCompleted` registra o identificador HTTP existente (`RequestId`), duração monotônica em milissegundos (`DurationMs`), etapa (`Stage`), resultado (`Outcome`) e comando reconhecido (`Command`), quando aplicável. Os resultados são `ignored` para update sem conteúdo/chat válido ou chat não autorizado, `rejected` para autenticação recusada, `processed` para execução síncrona concluída, `accepted` para /ai aceito em memória e `failed` para falha inesperada de execução. O comando é limitado aos oito nomes implementados; texto, argumentos e comandos desconhecidos não são registrados. `processed` não comprova entrega: o sender pode registrar um erro HTTP e retornar normalmente, ou lançar uma falha de transporte capturada pelo endpoint, mantendo HTTP 200 depois da operação.
 
 Os nomes acima identificam eventos estruturados; o console padrão pode mostrar apenas o número do evento. Para localizar o processamento no Railway, busque a categoria `TelegramWebhook` com `[1001]` ou o texto `Telegram webhook processing completed`. Para o banco, busque `[1100]`, `[1101]`, `[1102]` e `[1103]`. O evento de retry contém o texto `Database temporarily unavailable`.
 
@@ -236,6 +254,8 @@ O startup registra `DatabaseInitializationStarted`, seguido de `DatabaseInitiali
 Para `57P03` durante migrations, as três primeiras falhas registram `DatabaseInitializationRetrying` (`1103`) em Information, com tentativa, máximo de quatro tentativas e espera em segundos. Cada nova tentativa usa outro contexto; as esperas são canceláveis. Recuperação dentro desse limite termina com `1101`, sem o evento de falha `1102`. A quarta falha, ou qualquer outro erro, gera `1102` e é propagada; nesse caso o runtime ainda pode imprimir a exceção não tratada. A duração final inclui as esperas. Mensagens de inicialização, recuperação e conexões recusadas emitidas pelo próprio PostgreSQL podem continuar aparecendo.
 
 O HttpClient do Telegram tem os loggers automáticos removidos, inclusive em Trace, pois a URI contém o token. Falhas de envio registram etapa, tipo de exceção e status quando disponível, sem URI, mensagem de exceção, corpo bruto, secret ou texto financeiro. Não habilite logs sensíveis do EF. Uma falha de envio após concluir o comando mantém HTTP 200; consulte os dados antes de reenviar comandos financeiros.
+
+Para `/ai`, `accepted` registra somente a aceitação no webhook. O evento separado `AiQueryCompleted` (`1200`) registra duração desde a aceitação, etapa, resultado (`processed`, `failed`, `cancelled` ou `expired`) e tipo seguro de falha, sem pergunta, dados, resposta ou payload Gemini. `processed` também não comprova entrega ao Telegram. O cliente Gemini remove loggers HTTP automáticos inclusive em Trace; não habilite logs de corpos ou credenciais em componentes externos.
 
 Mensagens de inicialização do PostgreSQL, isoladamente, não identificam a causa do reinício. Correlacione os horários com os deployments e eventos do serviço antes de atribuí-las a cold start. A mensagem de que o diretório já contém um banco indica reutilização dos dados existentes.
 

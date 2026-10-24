@@ -771,6 +771,7 @@ public sealed partial class TelegramWebhookEndpointTests
         public bool DatabaseResolved { get; private set; }
         public bool FailCommand { get; init; }
         public IModelSelectionRepository? ModelRepository { get; init; }
+        public Action<IServiceCollection>? AdditionalServices { get; init; }
         public InMemoryDatabaseRoot DatabaseRoot { get; init; } = SharedDatabaseRoot;
         public CapturingLoggerProvider Logs { get; } = new();
         public ConcurrentQueue<string> RequestIds { get; } = new();
@@ -858,6 +859,7 @@ public sealed partial class TelegramWebhookEndpointTests
                 services.RemoveAll<TelegramMessageSender>();
                 services.AddHttpClient<TelegramMessageSender>()
                     .ConfigurePrimaryHttpMessageHandler(() => RecordingTelegramMessageHandler);
+                AdditionalServices?.Invoke(services);
             });
         }
 
@@ -872,6 +874,7 @@ public sealed partial class TelegramWebhookEndpointTests
     {
         public bool FailTransport { get; set; }
         public HttpStatusCode ResponseStatus { get; set; } = HttpStatusCode.OK;
+        public Func<CancellationToken, Task>? BeforeResponse { get; set; }
         public List<SentTelegramMessage> SentMessages { get; } = new List<SentTelegramMessage>();
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -885,6 +888,7 @@ public sealed partial class TelegramWebhookEndpointTests
                 payload.GetProperty("chat_id").GetInt64(),
                 payload.GetProperty("text").GetString() ?? string.Empty);
             SentMessages.Add(sentTelegramMessage);
+            if (BeforeResponse is { } beforeResponse) await beforeResponse(cancellationToken);
             if (FailTransport)
                 throw new HttpRequestException($"{request.RequestUri} {FinanceBotApiFactory.Secret} PRIVATE_MESSAGE_IDENTIFIABLE",
                     new Exception("INNER_EXCEPTION_IDENTIFIABLE test-token-identifiable"));

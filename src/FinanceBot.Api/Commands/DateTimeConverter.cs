@@ -38,6 +38,10 @@ internal static class DateTimeConverter
     public static DateTime GetUtcDate(DateOnly localDate)
     {
         DateTime localDateTime = localDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        // Historical Brazilian daylight saving transitions can skip local midnight.
+        while (SaoPauloTimeZone.IsInvalidTime(localDateTime)) localDateTime = localDateTime.AddMinutes(1);
+        if (SaoPauloTimeZone.IsAmbiguousTime(localDateTime))
+            return new DateTimeOffset(localDateTime, SaoPauloTimeZone.GetAmbiguousTimeOffsets(localDateTime).Max()).UtcDateTime;
         return TimeZoneInfo.ConvertTimeToUtc(localDateTime, SaoPauloTimeZone);
     }
 }

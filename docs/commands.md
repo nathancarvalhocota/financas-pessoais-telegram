@@ -100,7 +100,26 @@ O catálogo é fixo, nesta ordem:
 
 Exemplo: `/model gemini-3.6-flash`. O nome do comando aceita maiúsculas e espaços entre os argumentos; o identificador do modelo deve corresponder exatamente ao catálogo. Modelo desconhecido, argumentos adicionais ou menção como `/model@FinanceBot` retornam uso e opções sem consultar ou alterar a seleção. Falhas de persistência são propagadas sem confirmação de troca; não há retry ou troca automática de modelo.
 
-A autenticação por secret e a autorização do chat precedem qualquer consulta ou alteração da seleção. Esta etapa disponibiliza a configuração; o comando `/ai` ainda não está implementado.
+A autenticação por secret e a autorização do chat precedem qualquer consulta ou alteração da seleção. A seleção é capturada ao aceitar cada `/ai`; uma troca afeta somente as próximas tentativas.
+
+## `/ai` — consultar totais e contagens com IA
+
+```text
+/ai <pergunta>
+/ai Quanto gastei neste mês?
+/ai Quantas despesas registrei em outubro inteiro?
+/ai Quanto gastei em Mercado na última semana?
+```
+
+Cada comando é independente e consulta somente totais e contagens de despesas registradas, com filtros de período, categoria, descrição literal e faixa de valor. Categorias agrupadas, séries, médias, despesas individuais e comparações ainda não estão disponíveis. Sem pergunta, retorna orientação sem chamar o provedor.
+
+“Este mês” usa o ciclo financeiro atual de 15 a 14; “mês passado”, o ciclo anterior completo. Um mês explicitamente do calendário usa esse mês inteiro; sem ano, usa o ano da mensagem em São Paulo. “Última semana” são os sete dias completos anteriores a hoje, excluindo hoje. Intervalos explícitos incluem as datas indicadas. Em períodos em andamento, o corte é o instante original da mensagem, incluindo despesas naquele instante; a resposta deve distinguir o intervalo pedido e o observado. Todo o histórico pode ser consultado.
+
+O webhook confirma HTTP 200 quando aceita o trabalho em memória, sem enviar confirmação intermediária ao chat. Uma execução bem-sucedida envia uma única resposta da IA em português, abaixo de 4.096 caracteres, com os períodos usados. Há um prazo total inicial de 60 segundos, incluindo fila, consultas, Gemini e envio. Respostas longas ou inválidas encerram a tentativa; não há truncamento, divisão, nova geração, retry, fallback de modelo ou relatório financeiro alternativo. Falhas usam aviso operacional somente enquanto houver tempo no mesmo prazo; após esgotamento pode não haver resposta.
+
+A API reconhece temporariamente reentregas pelo `update_id`, com memória limitada e expiração. Outro update com a mesma pergunta é outra tentativa. Reinício perde fila, contexto e reconhecimento de duplicatas, sem retomada; múltiplas instâncias ou expiração também podem permitir duplicatas. Isso não se aplica aos comandos financeiros antigos nem garante execução ou entrega exatamente uma vez.
+
+A IA recebe a pergunta e os agregados necessários, sem credenciais ou identificadores do Telegram. Perguntas, respostas e resultados não são persistidos nem registrados nos logs. Os dados continuam sujeitos às condições do provedor Gemini. Ausência de registros, total zero e dados legados não confiáveis são estados distintos; o bot não presume conhecer despesas não registradas. O modo não altera compras ou limites.
 
 ## `/start` e `/info`
 
