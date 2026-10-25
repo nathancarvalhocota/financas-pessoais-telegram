@@ -20,35 +20,40 @@ public sealed class RegisterExpenseInvoiceHandler(
     ICategoryLimitRepository categoryLimits)
 {
     public async Task<RegisterExpenseInvoiceResult> HandleAsync(string? caption, IReadOnlyList<InvoicePhoto> representations,
-        DateTimeOffset messageDateUtc, CancellationToken cancellationToken)
+        DateTimeOffset messageDateUtc, CancellationToken cancellationToken, CancellationToken stoppingToken = default)
     {
         if (string.IsNullOrWhiteSpace(caption) || !CategoryCatalog.TryParse(caption, out Category category))
             return new(InvoiceRegistrationState.NotSaved, null, null, [], [], "category", "invalid_category");
         string? model = null;
         string stage = "selection";
+        var timer = new InvoiceProcessingTimer(timeProvider);
         var eligible = new List<InvoiceEligibleItem>();
         var rejected = new List<InvoiceRejectedItem>();
         var issues = new List<string>();
         decimal? invoiceTotal = null;
         decimal? eligibleTotal = null;
+        CancellationTokenSource? persistenceDeadline = null;
+        using var operation = stoppingToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stoppingToken) : null;
+        CancellationToken operationToken = operation?.Token ?? cancellationToken;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(options.Value.PreparationTimeoutSeconds), timeProvider);
-        using var preparation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        using var preparation = CancellationTokenSource.CreateLinkedTokenSource(operationToken, deadline.Token);
         try
         {
             preparation.Token.ThrowIfCancellationRequested();
             model = await models.GetSelectedModelAsync(preparation.Token).WaitAsync(preparation.Token);
             preparation.Token.ThrowIfCancellationRequested();
             if (!ModelCatalog.Contains(model)) throw new InvoiceProcessingException("selection", "invalid_model");
-            stage = "download";
+            EnterStage("download");
             InvoicePhoto? photo = representations.OrderByDescending(p => (long)p.Width * p.Height)
                 .ThenByDescending(p => p.Width).ThenByDescending(p => p.Height).ThenBy(p => p.FileId, StringComparer.Ordinal).FirstOrDefault();
             if (photo is null) throw new InvoiceProcessingException("download", "invalid_photo");
-            InvoiceImage image = await photos.DownloadAsync(photo, preparation.Token, nextStage => stage = nextStage).WaitAsync(preparation.Token);
+            InvoiceImage image = await photos.DownloadAsync(photo, preparation.Token, EnterStage).WaitAsync(preparation.Token);
             preparation.Token.ThrowIfCancellationRequested();
-            stage = "extraction";
+            EnterStage("extraction");
             InvoiceExtractionResult extracted = await extraction.ExtractAsync(model, image, preparation.Token).WaitAsync(preparation.Token);
             preparation.Token.ThrowIfCancellationRequested();
-            stage = "validation";
+            EnterStage("validation");
             if (extracted.Items.Count > options.Value.MaximumItems)
                 throw new InvoiceProcessingException(stage, "item_limit");
             issues.AddRange(extracted.Issues);
@@ -90,11 +95,17 @@ public sealed class RegisterExpenseInvoiceHandler(
             eligibleTotal = total;
             preparation.Token.ThrowIfCancellationRequested();
             if (batch.Count == 0) return Result(InvoiceRegistrationState.NotSaved);
+            // End preparation before starting the independent persistence budget.
+            deadline.Dispose();
+            preparation.Token.ThrowIfCancellationRequested();
+            preparation.Dispose();
             // Persistence gets its full own budget, never the nearly-expired preparation token.
-            using var persistenceDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(options.Value.PersistenceTimeoutSeconds), timeProvider);
-            using var persistence = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, persistenceDeadline.Token);
-            stage = "persistence";
+            persistenceDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(options.Value.PersistenceTimeoutSeconds), timeProvider);
+            using var persistence = CancellationTokenSource.CreateLinkedTokenSource(operationToken, persistenceDeadline.Token);
+            EnterStage("persistence");
             ExpenseBatchResult saved = await expenses.AddBatchAsync(batch, persistence.Token);
+            // Later financial reads must not make a completed persistence budget appear expired.
+            persistenceDeadline.Dispose();
             if (saved is ExpenseBatchResult.Confirmed confirmed)
             {
                 var registered = confirmed.Expenses.Select((expense, index) => new InvoiceRegisteredExpense(
@@ -106,16 +117,21 @@ public sealed class RegisterExpenseInvoiceHandler(
                 RegisterExpenseInvoiceResult confirmation = Result(state, registered, registeredTotal: registeredTotal);
                 try
                 {
+                    EnterStage("financialEvaluation");
                     ExpenseRegistrationFeedback feedback = await ExpenseRegistrationEvaluation.EvaluateAsync(
                         expenses, categoryLimits, category, messageDateUtc.UtcDateTime,
                         (double)(registeredTotal ?? throw new InvalidOperationException("Confirmed total unavailable.")),
-                        cancellationToken, normalizeCents: true);
-                    return confirmation with { Progress = feedback.Progress, Alert = feedback.Alert };
+                        operationToken, normalizeCents: true);
+                    return Complete(confirmation with { Progress = feedback.Progress, Alert = feedback.Alert });
                 }
                 catch (Exception exception)
                 {
                     // This is strictly after confirmed commit. An accessory failure must never request another write.
-                    return confirmation with { FinancialEvaluationUnavailable = true, FinancialEvaluationExceptionType = exception.GetType().Name };
+                    RegisterExpenseInvoiceResult evaluationFailure = Complete(confirmation with
+                        { FinancialEvaluationUnavailable = true, FinancialEvaluationExceptionType = exception.GetType().Name });
+                    return exception is OperationCanceledException && evaluationFailure.CancellationSource is null
+                        ? evaluationFailure with { CancellationSource = InvoiceCancellationSource.DependencyCancellation }
+                        : evaluationFailure;
                 }
             }
             RegisterExpenseInvoiceResult failure = saved is ExpenseBatchResult.NotSaved
@@ -131,9 +147,10 @@ public sealed class RegisterExpenseInvoiceHandler(
         catch (Exception exception) when (exception is HttpRequestException or JsonException or OperationCanceledException or TimeoutException or DbException)
         {
             // Once persistence has started, cancellation or transport alone cannot prove rollback.
-            return Result(stage == "persistence" ? InvoiceRegistrationState.Unknown : InvoiceRegistrationState.NotSaved,
+            RegisterExpenseInvoiceResult failure = Result(stage == "persistence" ? InvoiceRegistrationState.Unknown : InvoiceRegistrationState.NotSaved,
                 failureStage: stage, reason: exception switch
                 {
+                    OperationCanceledException when stoppingToken.IsCancellationRequested => "application_stopping",
                     OperationCanceledException when stage != "persistence" && deadline.IsCancellationRequested => "preparation_timeout",
                     OperationCanceledException => "cancelled",
                     TimeoutException => "operation_timeout",
@@ -143,7 +160,30 @@ public sealed class RegisterExpenseInvoiceHandler(
                 },
                 statusCode: exception is HttpRequestException http ? (int?)http.StatusCode : null,
                 registeredTotal: stage == "persistence" ? null : 0) with { FailureExceptionType = exception.GetType().Name };
+            return exception is OperationCanceledException && failure.CancellationSource is null
+                ? failure with { CancellationSource = InvoiceCancellationSource.DependencyCancellation }
+                : failure;
         }
+        finally { persistenceDeadline?.Dispose(); }
+
+        void EnterStage(string nextStage)
+        {
+            timer.MoveTo(nextStage);
+            stage = nextStage;
+        }
+
+        RegisterExpenseInvoiceResult Complete(RegisterExpenseInvoiceResult result) => result with
+        {
+            RequestAborted = cancellationToken.IsCancellationRequested,
+            ApplicationStopping = stoppingToken.IsCancellationRequested,
+            PreparationExpired = deadline.IsCancellationRequested,
+            PersistenceExpired = persistenceDeadline?.IsCancellationRequested == true,
+            CancellationSource = stoppingToken.IsCancellationRequested ? InvoiceCancellationSource.ApplicationStopping
+                : cancellationToken.IsCancellationRequested ? InvoiceCancellationSource.RequestAborted
+                : persistenceDeadline?.IsCancellationRequested == true ? InvoiceCancellationSource.PersistenceTimeout
+                : deadline.IsCancellationRequested ? InvoiceCancellationSource.PreparationTimeout : null,
+            Timings = timer.Snapshot()
+        };
 
         RegisterExpenseInvoiceResult Result(InvoiceRegistrationState state, IReadOnlyList<InvoiceRegisteredExpense>? registered = null,
             string? failureStage = null, string? reason = null, int? statusCode = null, decimal? registeredTotal = 0)
@@ -153,11 +193,11 @@ public sealed class RegisterExpenseInvoiceHandler(
             InvoiceReconciliationState reconciliation = invoiceDifference is null || registrationDifference is null
                 ? InvoiceReconciliationState.Unavailable
                 : invoiceDifference == 0 && registrationDifference == 0 ? InvoiceReconciliationState.Consistent : InvoiceReconciliationState.Divergent;
-            return new(state, category, model, registered ?? [], issues.ToArray(), failureStage, reason, statusCode)
+            return Complete(new(state, category, model, registered ?? [], issues.ToArray(), failureStage, reason, statusCode)
             {
                 EligibleItems = eligible.ToArray(), RejectedItems = rejected.ToArray(),
                 Reconciliation = new(reconciliation, invoiceTotal, eligibleTotal, registeredTotal, invoiceDifference, registrationDifference)
-            };
+            });
         }
     }
 

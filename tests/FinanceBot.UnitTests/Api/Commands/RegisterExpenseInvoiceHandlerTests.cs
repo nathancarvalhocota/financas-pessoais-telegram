@@ -16,6 +16,38 @@ namespace FinanceBot.UnitTests.Api.Commands;
 
 public sealed class RegisterExpenseInvoiceHandlerTests
 {
+    [Fact]
+    public async Task ApplicationStoppingDuringExtractionHasItsOwnSourceAndNeverWrites()
+    {
+        using var stopping = new CancellationTokenSource();
+        var repository = new BatchRepository();
+        var extractor = new Extractor(() => stopping.Cancel());
+        RegisterExpenseInvoiceResult result = await Handler(repository, extractor, new InvoiceClock())
+            .HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, CancellationToken.None, stopping.Token);
+        Assert.Equal(InvoiceRegistrationState.NotSaved, result.State);
+        Assert.Equal("application_stopping", result.FailureReason);
+        Assert.Equal(InvoiceCancellationSource.ApplicationStopping, result.CancellationSource);
+        Assert.True(result.ApplicationStopping);
+        Assert.False(result.RequestAborted);
+        Assert.Equal(0, repository.Calls);
+    }
+
+    [Fact]
+    public async Task IndependentPhaseTimingsRetainExtractionAndPersistenceDurationsAfterConfirmation()
+    {
+        var clock = new InvoiceClock();
+        var repository = new BatchRepository { DuringSave = _ => clock.Advance(TimeSpan.FromSeconds(3)) };
+        RegisterExpenseInvoiceResult result = await Handler(repository,
+            new Extractor(() => clock.Advance(TimeSpan.FromSeconds(2))), clock)
+            .HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.Equal(InvoiceRegistrationState.Confirmed, result.State);
+        Assert.Equal(2000, result.Timings.ExtractionMs);
+        Assert.Equal(3000, result.Timings.PersistenceMs);
+        Assert.Equal(0, result.Timings.ValidationMs);
+        Assert.False(result.PreparationExpired);
+        Assert.Null(result.CancellationSource);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

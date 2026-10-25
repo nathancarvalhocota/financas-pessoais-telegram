@@ -32,6 +32,8 @@ public static class TelegramWebhookEndpoint
         TelegramMessageSender telegramMessageSender,
         RegisterExpenseInvoiceHandler invoiceHandler,
         IOptions<TelegramOptions> telegramOptions,
+        IOptions<InvoiceOptions> invoiceOptions,
+        IHostApplicationLifetime lifetime,
         AiWorkQueue aiQueue,
         IModelSelectionRepository models,
         TimeProvider timeProvider,
@@ -100,14 +102,26 @@ public static class TelegramWebhookEndpoint
                 stage = "invoice";
                 RegisterExpenseInvoiceResult invoice = await invoiceHandler.HandleAsync(update.Message.Caption,
                     representations.Select(photo => new InvoicePhoto(photo.FileId, photo.Width, photo.Height, photo.FileSize)).ToArray(),
-                    messageDateUtc, cancellationToken);
+                    messageDateUtc, cancellationToken, lifetime.ApplicationStopping);
                 InvoiceFormattedReport report = InvoiceProcessingResponseFormatter.Prepare(invoice);
                 stage = "sendInvoiceReport";
+                long deliveryStarted = timeProvider.GetTimestamp();
+                using var deliveryDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(invoiceOptions.Value.DeliveryTimeoutSeconds), timeProvider);
+                using var deliveryCancellation = CancellationTokenSource.CreateLinkedTokenSource(deliveryDeadline.Token, lifetime.ApplicationStopping);
                 int acceptedParts = 0;
                 TelegramMessageDelivery? failedDelivery = null;
                 foreach (string part in report.Parts)
                 {
-                    TelegramMessageDelivery delivery = await telegramMessageSender.SendInvoicePartAsync(targetChatId, part, cancellationToken);
+                    TelegramMessageDelivery delivery;
+                    try
+                    {
+                        delivery = await telegramMessageSender.SendInvoicePartAsync(targetChatId, part, deliveryCancellation.Token)
+                            .WaitAsync(deliveryCancellation.Token);
+                    }
+                    catch (OperationCanceledException exception)
+                    {
+                        delivery = new(false, ExceptionType: exception.GetType().Name);
+                    }
                     if (!delivery.Accepted)
                     {
                         failedDelivery = delivery;
@@ -117,9 +131,16 @@ public static class TelegramWebhookEndpoint
                 }
                 bool hasFailure = failedDelivery is not null || invoice.FailureReason is not null
                     || invoice.FinancialEvaluationUnavailable || report.ExceptionType is not null;
-                logger.Log(hasFailure ? LogLevel.Error : LogLevel.Information,
+                bool expectedFailure = invoice.FailureReason is "invalid_category" or "preparation_timeout" or "cancelled" or "application_stopping";
+                LogLevel level = !hasFailure ? LogLevel.Information
+                    : expectedFailure && failedDelivery is null && report.ExceptionType is null ? LogLevel.Warning : LogLevel.Error;
+                InvoiceCancellationSource? deliverySource = failedDelivery?.ExceptionType is nameof(TaskCanceledException) or nameof(OperationCanceledException)
+                    ? lifetime.ApplicationStopping.IsCancellationRequested ? InvoiceCancellationSource.ApplicationStopping
+                        : deliveryDeadline.IsCancellationRequested ? InvoiceCancellationSource.DeliveryTimeout : InvoiceCancellationSource.DependencyCancellation
+                    : null;
+                logger.Log(level,
                     new EventId(1300, "InvoiceProcessingCompleted"),
-                    "Invoice processing completed. Request: {RequestId}; duration ms: {DurationMs}; stage: {Stage}; registration: {Registration}; delivery: {Delivery}; model: {Model}; failure stage: {FailureStage}; reason: {Reason}; detail: {FailureDetail}; exception type: {ExceptionType}; status: {StatusCode}; delivery exception type: {DeliveryExceptionType}; delivery status: {DeliveryStatusCode}; financial exception type: {FinancialExceptionType}; formatting exception type: {FormattingExceptionType}; accepted parts: {AcceptedParts}; planned parts: {PlannedParts}.",
+                    "Invoice processing completed. Request: {RequestId}; duration ms: {DurationMs}; stage: {Stage}; registration: {Registration}; delivery: {Delivery}; model: {Model}; failure stage: {FailureStage}; reason: {Reason}; detail: {FailureDetail}; exception type: {ExceptionType}; status: {StatusCode}; delivery exception type: {DeliveryExceptionType}; delivery status: {DeliveryStatusCode}; financial exception type: {FinancialExceptionType}; formatting exception type: {FormattingExceptionType}; accepted parts: {AcceptedParts}; planned parts: {PlannedParts}; cancellation source: {CancellationSource}; request aborted: {RequestAborted}; preparation expired: {PreparationExpired}; persistence expired: {PersistenceExpired}; application stopping: {ApplicationStopping}; delivery cancellation source: {DeliveryCancellationSource}; delivery expired: {DeliveryExpired}; selection ms: {SelectionMs}; get file ms: {GetFileMs}; download ms: {DownloadMs}; extraction ms: {ExtractionMs}; validation ms: {ValidationMs}; persistence ms: {PersistenceMs}; financial evaluation ms: {FinancialEvaluationMs}; delivery ms: {DeliveryMs}.",
                     request.HttpContext.TraceIdentifier, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     failedDelivery is not null ? stage : report.ExceptionType is not null ? "formatInvoiceReport"
                         : invoice.FailureStage ?? (invoice.FinancialEvaluationUnavailable ? "financialEvaluation" : "completed"),
@@ -129,7 +150,13 @@ public static class TelegramWebhookEndpoint
                     InvoiceFailureDiagnostics.Describe(invoice.FailureStage, invoice.FailureReason, invoice.StatusCode),
                     invoice.FailureExceptionType, invoice.StatusCode,
                     failedDelivery?.ExceptionType, failedDelivery?.StatusCode,
-                    invoice.FinancialEvaluationExceptionType, report.ExceptionType, acceptedParts, report.Parts.Count);
+                    invoice.FinancialEvaluationExceptionType, report.ExceptionType, acceptedParts, report.Parts.Count,
+                    invoice.CancellationSource, invoice.RequestAborted || cancellationToken.IsCancellationRequested,
+                    invoice.PreparationExpired, invoice.PersistenceExpired, invoice.ApplicationStopping || lifetime.ApplicationStopping.IsCancellationRequested,
+                    deliverySource, deliveryDeadline.IsCancellationRequested,
+                    invoice.Timings.SelectionMs, invoice.Timings.GetFileMs, invoice.Timings.DownloadMs, invoice.Timings.ExtractionMs,
+                    invoice.Timings.ValidationMs, invoice.Timings.PersistenceMs, invoice.Timings.FinancialEvaluationMs,
+                    timeProvider.GetElapsedTime(deliveryStarted).TotalMilliseconds);
                 return Results.Ok();
             }
 

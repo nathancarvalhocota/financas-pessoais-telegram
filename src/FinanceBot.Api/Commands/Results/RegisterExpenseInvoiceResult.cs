@@ -7,6 +7,12 @@ public enum InvoiceRegistrationState { Confirmed, PartiallyConfirmed, NotSaved, 
 
 public enum InvoiceReconciliationState { Consistent, Divergent, Unavailable }
 
+public enum InvoiceCancellationSource { RequestAborted, PreparationTimeout, PersistenceTimeout, ApplicationStopping, DependencyCancellation, DeliveryTimeout }
+
+public sealed record InvoiceProcessingTimings(
+    double SelectionMs = 0, double GetFileMs = 0, double DownloadMs = 0,
+    double ExtractionMs = 0, double ValidationMs = 0, double PersistenceMs = 0, double FinancialEvaluationMs = 0);
+
 public enum InvoiceRejectionReason
 {
     InvalidFields,
@@ -53,4 +59,10 @@ public sealed record RegisterExpenseInvoiceResult(
     public bool FinancialEvaluationUnavailable { get; init; }
     public string? FailureExceptionType { get; init; }
     public string? FinancialEvaluationExceptionType { get; init; }
+    public InvoiceCancellationSource? CancellationSource { get; init; }
+    public bool RequestAborted { get; init; }
+    public bool PreparationExpired { get; init; }
+    public bool PersistenceExpired { get; init; }
+    public bool ApplicationStopping { get; init; }
+    public InvoiceProcessingTimings Timings { get; init; } = new();
 }

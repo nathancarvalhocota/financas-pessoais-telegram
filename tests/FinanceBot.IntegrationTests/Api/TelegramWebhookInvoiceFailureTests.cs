@@ -61,6 +61,8 @@ public sealed partial class TelegramWebhookEndpointTests
     [InlineData("Invoice:MaximumItems", "0")]
     [InlineData("Invoice:PreparationTimeoutSeconds", "0")]
     [InlineData("Invoice:PersistenceTimeoutSeconds", "0")]
+    [InlineData("Invoice:DeliveryTimeoutSeconds", "0")]
+    [InlineData("Invoice:DeliveryTimeoutSeconds", "61")]
     public void Photo_InvalidLimitsFailLocallyBeforeDatabaseResolution(string key, string value)
     {
         using var factory = new FinanceBotApiFactory(998877) { InvalidOption = new(key, value), RejectDatabaseResolution = true };
@@ -193,6 +195,11 @@ public sealed partial class TelegramWebhookEndpointTests
         {
             Assert.Contains("Resultado da gravação desconhecido", report);
             Assert.DoesNotContain("ID ", report);
+            var completed = InvoiceCompletion(factory);
+            Assert.Equal("PersistenceTimeout", completed.Properties["CancellationSource"]?.ToString());
+            Assert.Equal(true, completed.Properties["PersistenceExpired"]);
+            Assert.Equal(false, completed.Properties["PreparationExpired"]);
+            Assert.Equal(31000d, completed.Properties["PersistenceMs"]);
         }
         else
         {
@@ -242,6 +249,11 @@ public sealed partial class TelegramWebhookEndpointTests
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<FinanceBotDbContext>().Expenses.ToArrayAsync());
         Assert.Equal(stage == "selection" ? 0 : 1, extraction.Calls);
         Assert.Equal("preparation_timeout", InvoiceCompletion(factory).Properties["Reason"]);
+        var completed = InvoiceCompletion(factory);
+        Assert.Equal("PreparationTimeout", completed.Properties["CancellationSource"]?.ToString());
+        Assert.Equal(true, completed.Properties["PreparationExpired"]);
+        Assert.Equal(false, completed.Properties["RequestAborted"]);
+        Assert.Equal(61000d, completed.Properties[stage == "selection" ? "SelectionMs" : "ExtractionMs"]);
         Assert.Equal(stage, InvoiceCompletion(factory).Properties["FailureStage"]);
     }
 

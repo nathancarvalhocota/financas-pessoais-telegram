@@ -8,6 +8,7 @@ public static class InvoiceServiceCollectionExtensions
     {
         services.AddOptions<InvoiceOptions>().Bind(configuration.GetSection("Invoice"))
             .Validate(o => o.PreparationTimeoutSeconds is > 0 and <= 3600 && o.PersistenceTimeoutSeconds is > 0 and <= 3600, "Invoice timeouts must be between 1 and 3600 seconds.")
+            .Validate(o => o.DeliveryTimeoutSeconds is > 0 and <= 60, "Invoice delivery timeout must be between 1 and 60 seconds.")
             .Validate(o => o.MaximumImageBytes is > 0 and <= 20 * 1024 * 1024 && o.MaximumRequestBytes is > 0 and <= 32 * 1024 * 1024
                 && o.MaximumResponseBytes is > 0 and <= 10 * 1024 * 1024 && o.MaximumItems is > 0 and <= 3000, "Invoice limits must be positive and within supported bounds.")
             .ValidateOnStart();
