@@ -4,7 +4,7 @@ Os comandos abaixo são processados pela API. As categorias aceitas são `educac
 
 O parsing dos quatro comandos financeiros limita cada execução de expressão regular a um segundo. Se esse limite for atingido, o comando retorna a orientação de sintaxe já existente, sem acessar os repositórios.
 
-## Foto de nota — registro e conferência (#22–#23)
+## Foto de nota — registro, conferência e alertas (#22–#24)
 
 Envie uma foto JPEG/PNG da nota e escreva somente a categoria na legenda, por exemplo `Mercado`. Sem legenda válida, o bot informa as categorias sem baixar a imagem nem chamar Gemini. A maior resolução disponível é usada uma única vez. PDFs, documentos e união de álbuns não são suportados. O processamento aguarda dentro do webhook; cada envio é independente.
 
@@ -14,7 +14,9 @@ Dentro de uma extração utilizável, cada item problemático é rejeitado indiv
 
 A conferência apresenta o total geral confiável da nota, a soma elegível extraída, o total registrado confirmado e as diferenças **nota − elegível** e **elegível − registrado**, com sinal e centavos exatos. Uma diferença de um centavo é divergência; resíduos binários do armazenamento `double` são normalizados por despesa antes da soma. Total geral ausente ou inválido torna a conferência impossível, sem impedir itens válidos. A divergência não ajusta valores nem indica sua causa; totais iguais não apagam rejeições nem provam leitura completa.
 
-Alertas por lote (#24) e tratamento operacional final (#25) ainda integram a entrega completa; não liberar em produção antes dela. `/model` seleciona o mesmo modelo global já usado por `/ai` e uma troca não afeta foto em andamento.
+Depois do commit confirmado, o relatório apresenta o progresso da categoria e, quando cruzado, o maior alerta de gasto de 125%, 150% ou 200% do ciclo anterior completo, uma vez para o lote efetivamente salvo. Usa o ciclo da data original da mensagem; itens rejeitados ficam fora dessa avaliação. Igualar o limite não significa ultrapassá-lo. Ausência de limite ou histórico é normal. Se a consulta financeira falhar, os IDs e valores continuam confirmados e o aviso de avaliação indisponível não solicita nova gravação.
+
+O tratamento operacional final (#25) ainda integra a entrega completa; não liberar em produção antes dela. `/model` seleciona o mesmo modelo global já usado por `/ai` e uma troca não afeta foto em andamento.
 
 Falha anterior à gravação ou rollback comprovado informa que nada foi salvo. Resultado incerto do commit não confirma IDs nem total zero. Confira `/listar` antes de reenviar, sobretudo se não recebeu todas as partes. Corrija manualmente com `/compra` e `/deletar <ID>`; reenviar a nota inteira pode duplicar registros. Não há retry automático, fallback ou histórico de importações.
 

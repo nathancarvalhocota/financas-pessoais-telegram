@@ -46,6 +46,7 @@ internal static class TelegramCommandMessages
         "Ex: /model gemini-3.8-flash\n\n" +
         "Fotos de notas: envie uma foto JPEG/PNG com somente a categoria na legenda.\n" +
         "Cada linha válida vira uma despesa automaticamente; confira o relatório e /listar antes de reenviar.\n\n" +
+        "Limites e alertas são avaliados uma vez para o lote confirmado.\n" +
         "Itens rejeitados e conferência dos totais aparecem no relatório; divergências não ajustam valores.\n\n" +
         "Modelos disponíveis: " + string.Join(", ", FinanceBot.Domain.Models.ModelCatalog.Models) + "\n\n" +
         "Categorias: Educacao, Lazer, Lanches, Uber, Mercado, Moto, Compras, Outros, Estetica, Limpeza, Saude";

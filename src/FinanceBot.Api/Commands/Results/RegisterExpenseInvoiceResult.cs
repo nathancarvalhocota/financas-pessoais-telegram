@@ -1,4 +1,5 @@
 using FinanceBot.Domain.Categories;
+using FinanceBot.Domain.CategoryLimits;
 
 namespace FinanceBot.Api.Commands.Results;
 
@@ -47,4 +48,7 @@ public sealed record RegisterExpenseInvoiceResult(
     public IReadOnlyList<InvoiceEligibleItem> EligibleItems { get; init; } = [];
     public IReadOnlyList<InvoiceRejectedItem> RejectedItems { get; init; } = [];
     public InvoiceReconciliation Reconciliation { get; init; } = new(InvoiceReconciliationState.Unavailable, null, null, null, null, null);
+    public CategoryLimitProgress? Progress { get; init; }
+    public SpendingPaceAlert? Alert { get; init; }
+    public bool FinancialEvaluationUnavailable { get; init; }
 }

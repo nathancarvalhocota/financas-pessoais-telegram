@@ -62,7 +62,7 @@ Opções técnicas, sem comandos novos:
 
 Fila cheia não aceita a tentativa e retorna aviso. Reinícios perdem trabalhos, histórico transitório e deduplicação. Não há retomada ou garantia de entrega; o timeout cancela o trabalho e não inicia envio depois do prazo. Um envio já aceito pelo Telegram não pode ser recolhido. O cliente Gemini limita cada requisição e resposta a 1 MiB: exceder o orçamento encerra a tentativa explicitamente, sem truncar ou apresentar amostra como total. Não há retry ou fallback.
 
-## Configuração de fotos de notas (#22–#23)
+## Configuração de fotos de notas (#22–#24)
 
 A extração reutiliza `Ai:ApiKey` / `Ai__ApiKey` e a seleção global persistida de `/model`. Não há segunda chave, seleção por chat, migration ou acesso ao provedor na inicialização. A modalidade gratuita é uma escolha da conta; o código não habilita faturamento nem contorna cota com outro modelo. Antes da liberação da feature completa (#22–#25), é necessário verificar manualmente acesso e compatibilidade de imagem/JSON dos quatro modelos do catálogo e avaliar notas representativas/latência. Isso não foi executado nesta entrega; os testes usam apenas HTTP simulado.
 
@@ -77,7 +77,7 @@ A extração reutiliza `Ai:ApiKey` / `Ai__ApiKey` e a seleção global persistid
 
 As opções exigem limites positivos e são validadas localmente. O download recusa tamanho declarado/real excessivo e formatos diferentes de JPEG/PNG antes da inferência. O corpo JSON completo da requisição inline também é limitado; nada é truncado silenciosamente. Imagem e resposta são transitórias em memória, sem Files API ou cópias em disco. Os novos clientes HTTP removem loggers automáticos para proteger URLs com token, chave, imagem e corpos. O orçamento do cliente de consultas `/ai` permanece 1 MiB por requisição/resposta.
 
-Fotos não criam um comando textual novo. A lista de `/setcommands` abaixo continua correspondendo aos oito comandos do router; `/info` explica o envio com legenda, as rejeições e a conferência, e apresenta os modelos derivados do catálogo. Atualizações do menu do BotFather e qualquer deploy continuam manuais. O aproveitamento parcial/conferência do #23 usa a mesma configuração e operação de lote do #22, sem histórico, tabela, preferência ou confirmação nova. Não habilitar as fatias isoladamente: alertas por lote e tratamento operacional final ainda dependem dos #24–#25.
+Fotos não criam um comando textual novo. A lista de `/setcommands` abaixo continua correspondendo aos oito comandos do router; `/info` explica o envio com legenda, rejeições, conferência e avaliação financeira por lote, e apresenta os modelos derivados do catálogo. Atualizações do menu do BotFather e qualquer deploy continuam manuais. O aproveitamento parcial/conferência do #23 e os limites/alertas por lote do #24 usam a mesma configuração e operação de lote do #22, sem histórico, tabela, preferência ou confirmação nova. Não há opção ou estado persistido adicional para alertas: são preparados uma vez depois do commit, e uma falha acessória preserva a confirmação. Não habilitar as fatias isoladamente: o tratamento operacional final ainda depende do #25.
 
 ## Expor o webhook localmente
 

@@ -66,6 +66,12 @@ public static class InvoiceProcessingResponseFormatter
                 _ => "Conferência de totais: impossível com as bases disponíveis."
             });
             foreach (string issue in result.Issues) text.AppendLine($"Aviso: {issue}");
+            if (result.Progress is { } progress)
+                text.AppendLine(ExpenseFinancialFeedbackFormatter.FormatProgress(progress));
+            if (result.Alert is { } alert)
+                text.AppendLine(ExpenseFinancialFeedbackFormatter.FormatAlert(alert));
+            if (result.FinancialEvaluationUnavailable)
+                text.AppendLine("Aviso: avaliação de limite e alerta indisponível. As despesas acima continuam confirmadas; não repita o registro por esse aviso.");
             if (result.FailureReason is not null)
                 text.AppendLine($"Falha na etapa {result.FailureStage}. Confira a foto e use /model para consultar ou trocar o modelo manualmente.");
             text.Append("Confira /listar; corrija com /compra ou /deletar <ID>. Reenviar a nota inteira pode duplicar despesas já salvas.");

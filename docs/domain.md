@@ -68,4 +68,10 @@ Após registrar uma compra, o código compara o total do ciclo atual com o total
 
 Os alertas são calculados a partir dos totais antes e depois da compra. O sistema não persiste um estado de alertas já enviados.
 
+Após commit confirmado de uma nota, o progresso da categoria e o alerta são avaliados uma única vez para o lote efetivamente salvo, usando o ciclo do timestamp original da mensagem. Itens rejeitados não entram no valor do lote nem no total registrado. A aplicação compartilha a mesma leitura do ciclo atual entre progresso e alerta e consulta separadamente o ciclo anterior completo; as fronteiras seguem o calendário de São Paulo e o fim UTC exclusivo.
+
+Fotos reutilizam `CategoryLimit.EvaluateProgress` e `SpendingAlertPolicy`, com o maior limiar cruzado entre 125%, 150% e 200%. Para esse fluxo, cada valor consultado é normalizado para centavos antes da soma decimal; o total anterior à nota desconta somente a soma confirmada. Os três totais são enviados à política na mesma escala de centavos, evitando perda de fronteira por representação binária (por exemplo, 0,10 → 0,15 corresponde a 150%). Isso também evita falsa ultrapassagem ao somar 0,10 e 0,20 contra limite de 0,30. Os cálculos e mensagens de `/compra` permanecem com a semântica existente.
+
+Ausência de limite ou base positiva anterior é um resultado normal, sem aviso de falha ou percentual inventado. Falha de consulta ou preparação financeira depois do commit gera aviso de avaliação indisponível, mantendo IDs, valores, rejeições e conferência já preparados. A aplicação não repete nem compensa a gravação, e uma falha de alerta não significa que nada foi salvo.
+
 O handler reutiliza a mesma leitura do ciclo atual para progresso de limite e alerta e consulta o ciclo anterior separadamente. A comparação de cada categoria distingue ausência de gastos nos dois períodos, gasto atual sem histórico comparável e comparação com base anterior positiva. Somente a última calcula percentual e diferença; categorias sem base não causam divisão por zero. O percentual apresentado é o gasto atual como porcentagem do anterior, mantendo `Math.Round`.

@@ -3,6 +3,7 @@ using System.Text.Json;
 using FinanceBot.Api.Commands.Results;
 using FinanceBot.Api.Invoices;
 using FinanceBot.Domain.Categories;
+using FinanceBot.Domain.CategoryLimits;
 using FinanceBot.Domain.Expenses;
 using FinanceBot.Domain.Models;
 using Microsoft.Extensions.Options;
@@ -15,7 +16,8 @@ public sealed class RegisterExpenseInvoiceHandler(
     TelegramInvoicePhotoClient photos,
     IInvoiceExtractionService extraction,
     IOptions<InvoiceOptions> options,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ICategoryLimitRepository categoryLimits)
 {
     public async Task<RegisterExpenseInvoiceResult> HandleAsync(string? caption, IReadOnlyList<InvoicePhoto> representations,
         DateTimeOffset messageDateUtc, CancellationToken cancellationToken)
@@ -100,7 +102,20 @@ public sealed class RegisterExpenseInvoiceHandler(
                 if (registeredTotal is null) issues.Add("Despesas confirmadas, mas a soma registrada excede a precisão suportada.");
                 InvoiceRegistrationState state = rejected.Count > 0 || extracted.Issues.Count > 0
                     ? InvoiceRegistrationState.PartiallyConfirmed : InvoiceRegistrationState.Confirmed;
-                return Result(state, registered, registeredTotal: registeredTotal);
+                RegisterExpenseInvoiceResult confirmation = Result(state, registered, registeredTotal: registeredTotal);
+                try
+                {
+                    ExpenseRegistrationFeedback feedback = await ExpenseRegistrationEvaluation.EvaluateAsync(
+                        expenses, categoryLimits, category, messageDateUtc.UtcDateTime,
+                        (double)(registeredTotal ?? throw new InvalidOperationException("Confirmed total unavailable.")),
+                        cancellationToken, normalizeCents: true);
+                    return confirmation with { Progress = feedback.Progress, Alert = feedback.Alert };
+                }
+                catch (Exception)
+                {
+                    // This is strictly after confirmed commit. An accessory failure must never request another write.
+                    return confirmation with { FinancialEvaluationUnavailable = true };
+                }
             }
             return saved is ExpenseBatchResult.NotSaved
                 ? Result(InvoiceRegistrationState.NotSaved, failureStage: stage, reason: "not_saved")

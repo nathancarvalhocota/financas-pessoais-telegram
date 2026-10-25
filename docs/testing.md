@@ -19,7 +19,7 @@ Para compilar sem executar os testes:
 dotnet build FinanceBot.sln
 ```
 
-## Validação de notas por foto (#22–#23)
+## Validação de notas por foto (#22–#24)
 
 Nesta implementação, a autorização de validação se limita a build e testes automatizados com WAF/EF InMemory/HTTP simulado. Não iniciar Docker, Testcontainers, PostgreSQL ou a API manualmente; não executar smoke test, inferência real, publish ou deploy. Para excluir explicitamente qualquer teste relacional opt-in, mesmo se houver conexão configurada no ambiente:
 
@@ -35,6 +35,10 @@ dotnet test FinanceBot.sln --no-build --no-restore --filter "Category!=PostgreSq
 `RegisterExpenseInvoiceHandlerTests` usa tempo controlado para descartar resultado tardio sem persistir e para confirmar orçamento independente de gravação. Resultados `NotSaved`/`Unknown` do limite de persistência não mostram IDs como confirmados; valores extremos não convertíveis com segurança para o `double` existente são recusados antes da escrita. Verifica conferência tipada independente do registro, total registrado desconhecido em commit incerto, normalização individual de resíduo `double` sem apagar um centavo real, lote vazio e overflow da soma antes da persistência. Os testes de JSON conferem formatos numéricos equivalentes e ausência de arredondamento silencioso por excesso de precisão.
 
 `ExpenseBatchPostgreSqlTests` deixa preparados dois cenários relacionais de inserção/leitura em outro contexto com IDs e rollback integral por uma linha inválida. São opt-in pela variável `FINANCEBOT_POSTGRES_TEST_CONNECTION`, exigem banco de teste descartável explicitamente autorizado e isolam cada teste em schema próprio, removido ao final. Não iniciam Docker nem PostgreSQL. **Esses testes não foram executados nesta entrega**: o filtro `Category!=PostgreSql` os exclui. EF InMemory e geração de SQL não comprovam atomicidade PostgreSQL; essa evidência e a avaliação real de imagem/latência dos quatro modelos permanecem pendentes de ambiente/autorização, antes da liberação. Nenhum publish foi executado, conforme ajuste explícito do usuário.
+
+`TelegramWebhookInvoiceFinancialTests` cobre maior cruzamento de 125%, 150% e 200% uma vez por lote, igualdade/ultrapassagem do limite, ausência normal de limite/histórico, ciclo original com limites UTC e somente o valor efetivamente salvo em leitura parcial. Inclui igualdade de 0,10 + 0,20 com limite de 0,30, fronteiras fracionárias de 125% e 150% e ausência de alerta repetido por resíduo na subtração. Falhas nas consultas de limite/ciclo atual/ciclo anterior mantêm dados efetivamente gravados, IDs, rejeições e conferência com HTTP 200 e aviso de avaliação indisponível. Um relatório longo preserva todos os produtos e apresenta limite/alerta uma vez após a confirmação.
+
+Os testes focados do handler conferem uma única gravação do lote antes de `limit`, `current` e `previous`, uma leitura atual compartilhada, períodos inclusivo/exclusivo, propagação do token de consulta e os três estados de comparação por categoria. Gravação não confirmada não inicia avaliação; falha ou cancelamento depois do commit preserva a confirmação sem compensação. As regressões existentes de `/compra`, inclusive mensagens exatas, ordem de persistência e propagação de falhas de consulta, exercitam a colaboração financeira extraída e continuam obrigatórias.
 
 ## Projetos e escopo atual
 
