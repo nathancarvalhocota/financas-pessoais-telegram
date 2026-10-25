@@ -119,12 +119,14 @@ public static class TelegramWebhookEndpoint
                     || invoice.FinancialEvaluationUnavailable || report.ExceptionType is not null;
                 logger.Log(hasFailure ? LogLevel.Error : LogLevel.Information,
                     new EventId(1300, "InvoiceProcessingCompleted"),
-                    "Invoice processing completed. Request: {RequestId}; duration ms: {DurationMs}; stage: {Stage}; registration: {Registration}; delivery: {Delivery}; failure stage: {FailureStage}; reason: {Reason}; exception type: {ExceptionType}; status: {StatusCode}; delivery exception type: {DeliveryExceptionType}; delivery status: {DeliveryStatusCode}; financial exception type: {FinancialExceptionType}; formatting exception type: {FormattingExceptionType}; accepted parts: {AcceptedParts}; planned parts: {PlannedParts}.",
+                    "Invoice processing completed. Request: {RequestId}; duration ms: {DurationMs}; stage: {Stage}; registration: {Registration}; delivery: {Delivery}; model: {Model}; failure stage: {FailureStage}; reason: {Reason}; detail: {FailureDetail}; exception type: {ExceptionType}; status: {StatusCode}; delivery exception type: {DeliveryExceptionType}; delivery status: {DeliveryStatusCode}; financial exception type: {FinancialExceptionType}; formatting exception type: {FormattingExceptionType}; accepted parts: {AcceptedParts}; planned parts: {PlannedParts}.",
                     request.HttpContext.TraceIdentifier, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     failedDelivery is not null ? stage : report.ExceptionType is not null ? "formatInvoiceReport"
                         : invoice.FailureStage ?? (invoice.FinancialEvaluationUnavailable ? "financialEvaluation" : "completed"),
                     invoice.State, failedDelivery is null ? "http_accepted" : "failed",
+                    ModelCatalog.Contains(invoice.Model ?? string.Empty) ? invoice.Model : null,
                     invoice.FailureStage, invoice.FailureReason,
+                    InvoiceFailureDiagnostics.Describe(invoice.FailureStage, invoice.FailureReason, invoice.StatusCode),
                     invoice.FailureExceptionType, invoice.StatusCode,
                     failedDelivery?.ExceptionType, failedDelivery?.StatusCode,
                     invoice.FinancialEvaluationExceptionType, report.ExceptionType, acceptedParts, report.Parts.Count);

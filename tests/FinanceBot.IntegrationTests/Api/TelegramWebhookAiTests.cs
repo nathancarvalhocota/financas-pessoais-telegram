@@ -150,7 +150,17 @@ public sealed partial class TelegramWebhookEndpointTests
         using HttpClient client = factory.CreateClient();
         using var response = await SendAiAsync(client, 1, "/ai PRIVATE_QUESTION");
         await WaitForAiCompleted(factory, 1);
-        Assert.Equal(AiWorker.FailureMessage, Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text);
+        string notice = Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text;
+        Assert.Contains(failure switch
+        {
+            "quota" => "cota",
+            "transport" => "Falha de comunicação",
+            "long" => "limite de tamanho",
+            _ => "resposta inválida"
+        }, notice);
+        Assert.Contains("/model", notice);
+        Assert.DoesNotContain("PRIVATE_", notice);
+        Assert.DoesNotContain("FAKE_SECRET", notice);
         Assert.Equal(failure == "after_query" ? 2 : 1, gemini.Calls.Count);
         Assert.All(gemini.Calls, call => Assert.Equal("gemini-3.8-flash", call.Model));
         var completed = Assert.Single(factory.Logs.Events, item => item.EventId.Name == "AiQueryCompleted");
@@ -218,7 +228,13 @@ public sealed partial class TelegramWebhookEndpointTests
         await WaitForAiCompleted(factory, 1);
         Assert.True(sendToken.IsCancellationRequested);
         Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages);
-        Assert.Equal(fail ? AiWorker.FailureMessage : "Resposta em português.", factory.RecordingTelegramMessageHandler.SentMessages[0].Text);
+        string notice = factory.RecordingTelegramMessageHandler.SentMessages[0].Text;
+        if (fail)
+        {
+            Assert.Contains("resposta inválida", notice);
+            Assert.Contains("/model", notice);
+        }
+        else Assert.Equal("Resposta em português.", notice);
     }
 
     [Fact]

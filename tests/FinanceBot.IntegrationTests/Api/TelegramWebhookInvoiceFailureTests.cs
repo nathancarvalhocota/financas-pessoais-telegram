@@ -19,6 +19,42 @@ namespace FinanceBot.IntegrationTests.Api;
 public sealed partial class TelegramWebhookEndpointTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Photo_ProviderUnavailableLogsCapturedModelAndSafeGuidanceEvenWhenNoticeFails(bool noticeFails)
+    {
+        var provider = new InvoiceFaultProvider("unavailable");
+        using var factory = InvoiceFaultFactory(provider);
+        using HttpClient client = factory.CreateClient();
+        using var selection = await SendModelAsync(client, "/model gemini-3.1-flash-lite");
+        if (noticeFails) factory.RecordingTelegramMessageHandler.ResponseStatus = HttpStatusCode.BadGateway;
+
+        using var response = await client.PostAsJsonAsync("/telegram/webhook", InvoiceUpdate("Mercado"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, provider.Calls);
+        CapturedLog completed = InvoiceCompletion(factory);
+        Assert.Equal(InvoiceRegistrationState.NotSaved, completed.Properties["Registration"]);
+        Assert.Equal("provider", completed.Properties["FailureStage"]);
+        Assert.Equal(503, completed.Properties["StatusCode"]);
+        Assert.Equal("provider_unavailable", completed.Properties["Reason"]);
+        Assert.Equal("gemini-3.1-flash-lite", completed.Properties["Model"]);
+        string detail = Assert.IsType<string>(completed.Properties["FailureDetail"]);
+        Assert.Contains("temporarily unavailable", detail);
+        Assert.Contains("overloaded", detail);
+        Assert.Contains("/model", detail);
+        Assert.Equal(noticeFails ? "failed" : "http_accepted", completed.Properties["Delivery"]);
+        Assert.Equal(noticeFails ? (object)502 : null, completed.Properties["DeliveryStatusCode"]);
+        string report = factory.RecordingTelegramMessageHandler.SentMessages.Last().Text;
+        Assert.Contains("temporariamente indisponível", report);
+        Assert.Contains("503", report);
+        Assert.Contains("/model", report);
+        using var scope = factory.Services.CreateScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<FinanceBotDbContext>().Expenses.ToArrayAsync());
+        AssertInvoicePrivateLogs(factory);
+    }
+
+    [Theory]
     [InlineData("Invoice:MaximumImageBytes", "0")]
     [InlineData("Invoice:MaximumRequestBytes", "0")]
     [InlineData("Invoice:MaximumResponseBytes", "0")]
@@ -39,7 +75,7 @@ public sealed partial class TelegramWebhookEndpointTests
     [InlineData("blocked", "blocked_content", "bloqueou", null)]
     [InlineData("empty", "empty_content", "não retornou conteúdo", null)]
     [InlineData("json", "invalid_json", "JSON", null)]
-    [InlineData("transport", "transport_error", "transporte", null)]
+    [InlineData("transport", "transport_error", "comunicação", null)]
     [InlineData("missing_key", "missing_api_key", "Ai__ApiKey", null)]
     public async Task Photo_ProviderFailuresAreClassifiedWithoutRetryWritesOrSensitiveLogs(string mode, string reason, string guidance, int? status)
     {
@@ -54,6 +90,7 @@ public sealed partial class TelegramWebhookEndpointTests
         Assert.Contains("Nenhuma despesa foi salva", report);
         Assert.Contains("Modelo: gemini-3.8-flash", report);
         Assert.Contains(guidance, report);
+        if (mode != "missing_key") Assert.Contains("/model", report);
         Assert.DoesNotContain("PRIVATE_", report);
         using var scope = factory.Services.CreateScope();
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<FinanceBotDbContext>().Expenses.ToArrayAsync());
@@ -61,6 +98,8 @@ public sealed partial class TelegramWebhookEndpointTests
         Assert.Equal(InvoiceRegistrationState.NotSaved, completed.Properties["Registration"]);
         Assert.Equal("http_accepted", completed.Properties["Delivery"]);
         Assert.Equal(reason, completed.Properties["Reason"]);
+        Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(completed.Properties["FailureDetail"])));
+        Assert.Equal("gemini-3.8-flash", completed.Properties["Model"]);
         Assert.Equal(status, completed.Properties["StatusCode"]);
         Assert.Contains((string)completed.Properties["RequestId"]!, factory.RequestIds);
         Assert.True((double)completed.Properties["DurationMs"]! >= 0);
@@ -349,7 +388,7 @@ public sealed partial class TelegramWebhookEndpointTests
         {
             Calls++;
             if (mode == "transport") throw new HttpRequestException("PRIVATE_PROVIDER_TRANSPORT");
-            HttpStatusCode status = mode switch { "quota" => HttpStatusCode.TooManyRequests, "unauthorized" => HttpStatusCode.Unauthorized, "forbidden" => HttpStatusCode.Forbidden, _ => HttpStatusCode.OK };
+            HttpStatusCode status = mode switch { "quota" => HttpStatusCode.TooManyRequests, "unauthorized" => HttpStatusCode.Unauthorized, "forbidden" => HttpStatusCode.Forbidden, "unavailable" => HttpStatusCode.ServiceUnavailable, _ => HttpStatusCode.OK };
             string body = mode switch
             {
                 "blocked" => """{"promptFeedback":{"blockReason":"SAFETY","blockReasonMessage":"PRIVATE_RAW_BODY"}}""",

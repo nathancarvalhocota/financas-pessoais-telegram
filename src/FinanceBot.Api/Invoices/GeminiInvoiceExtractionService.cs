@@ -43,6 +43,7 @@ public sealed class GeminiInvoiceExtractionService(HttpClient httpClient, IOptio
         {
             System.Net.HttpStatusCode.TooManyRequests => "quota_exceeded",
             System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "provider_authentication",
+            System.Net.HttpStatusCode.ServiceUnavailable => "provider_unavailable",
             _ => "http_error"
         }, (int)response.StatusCode);
         byte[] body = await InvoiceContentReader.ReadAsync(response.Content, options.Value.MaximumResponseBytes, "provider", cancellationToken);

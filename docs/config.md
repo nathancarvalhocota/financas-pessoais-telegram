@@ -112,7 +112,7 @@ listar - Consultar despesas
 deletar - Remover uma despesa pelo ID
 limite - Consultar ou definir limite por categoria
 model - Consultar ou trocar o modelo global de IA
-ai - Consultar despesas e comparar ciclos por dias decorridos com IA
+ai - Consultar despesas e comparar ciclos com IA e avisos de falha
 info - Exibir ajuda
 ```
 
@@ -278,11 +278,15 @@ O HttpClient do Telegram tem os loggers automáticos removidos, inclusive em Tra
 
 Para fotos, procure `TelegramWebhook[1300]` / `InvoiceProcessingCompleted`. O evento contém `RequestId`, duração monotônica, `Stage`, `Registration` (`Confirmed`, `PartiallyConfirmed`, `NotSaved` ou `Unknown`) e `Delivery` (`http_accepted` ou `failed`). `http_accepted` significa somente retorno HTTP bem-sucedido de todas as partes, sem comprovar que o usuário as recebeu/leu. `AcceptedParts` e `PlannedParts` permitem reconhecer envio interrompido. O endpoint para na primeira falha e mantém HTTP 200 após resultados tratados, sem repetir o lote ou o envio.
 
+O mesmo evento inclui `Model` (somente um identificador do catálogo conhecido) e `FailureDetail`, uma descrição operacional fixa da aplicação. HTTP 503 do Gemini produz `Reason=provider_unavailable` e orientação de aguardar ou escolher outro modelo manualmente com `/model`. Esse status indica possível sobrecarga/indisponibilidade do serviço; sozinho não identifica a causa exata nem comprova incompatibilidade da imagem/modelo. Erros HTTP 400, 404, 500 e 504, cota, permissões, transporte, protocolo e persistência também recebem detalhes seguros por etapa. Não se lê nem registra o corpo de erro para compor esse diagnóstico.
+
 `FailureStage`, `Reason`, `ExceptionType` e `StatusCode` preservam a falha primária. `DeliveryExceptionType`/`DeliveryStatusCode` ficam separados, assim como `FinancialExceptionType` e `FormattingExceptionType`: falhar ao enviar o aviso de cota não sobrescreve o HTTP 429 original. Os motivos são controlados, como `quota_exceeded`, `provider_authentication`, `blocked_content`, `empty_content`, `missing_api_key`, `transport_error`, `invalid_json`, `size_limit`, `preparation_timeout`, `cancelled`, `operation_timeout`, `not_saved` e `commit_unknown`. Não se registra imagem, corpo, nome de produto, valor financeiro, chave, URL com token ou mensagem/objeto de exceção. Registro confirmado com erro de entrega continua confirmado; ausência de resposta pede `/listar`, sem promessa de aviso posterior.
 
 Para `/ai`, `accepted` registra somente a aceitação no webhook. No serviço da **API**, procure `FinanceBot.Api.Ai.AiWorker[1200]` ou `AI query processing completed`. O evento `AiQueryCompleted` registra duração desde a aceitação, resultado (`processed`, `failed`, `cancelled` ou `expired`), etapa final (`Stage`), etapa da falha original (`FailureStage`), motivo (`FailureReason`), orientação segura (`FailureDetail`), tipo de exceção e status HTTP quando disponível. Sucesso é Information, falha é Error e cancelamento/expiração é Warning. As etapas da execução são `resolve`, `provider`, `financialTool`, `finalAnswer` e `sendMessage`; expiração na fila usa `queue`. Enviar o aviso muda `Stage` para `failureNotice`, preservando `FailureStage` e a causa original. Se esse envio lançar outra exceção, ela fica separada em `NoticeExceptionType` e `NoticeStatusCode`.
 
 Exemplo de diagnóstico sem chave: `reason: missing_api_key; detail: Gemini API key is not configured. Configure Ai:ApiKey (environment variable Ai__ApiKey).` Configure a variável no serviço da API e aplique as alterações no Railway. Trocar `/model` não corrige ausência de chave.
+
+Os avisos de `/ai` no próprio Telegram distinguem os erros conhecidos do provedor e sugerem troca manual por `/model`. Para HTTP 503, explicam indisponibilidade temporária do Google/Gemini; para HTTP 429, limite/cota; para 401/403, chave/permissões; para 404, modelo/endpoint; para 400/500/504, solicitação recusada, erro interno ou timeout. Chave ausente tem orientação de configuração local, e causas desconhecidas mantêm o aviso genérico. A troca não é automática e não cria nova chamada ao provedor. Todos os avisos continuam sujeitos ao prazo original e à regra de não iniciar outro envio quando o envio falha.
 
 | `FailureReason` | Diagnóstico |
 |---|---|

@@ -58,8 +58,7 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
                 {
                     await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                     EnsureRemaining(work, token);
-                    string notice = failure.Reason == "tool_unavailable" ? UnavailableToolMessage
-                        : failure.Reason == "invalid_tool_arguments" ? InvalidArgumentsMessage : FailureMessage;
+                    string notice = FormatFailureNotice(failure);
                     await scope.ServiceProvider.GetRequiredService<TelegramMessageSender>()
                         .SendMessageAsync(work.ChatId, notice, token).WaitAsync(token);
                 }
@@ -84,6 +83,33 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
         if (!HasRemaining(work, token)) throw new OperationCanceledException(token);
     }
 
+    private static string FormatFailureNotice(FailureDetails failure) => failure.Reason switch
+    {
+        "tool_unavailable" => UnavailableToolMessage,
+        "invalid_tool_arguments" => InvalidArgumentsMessage,
+        "missing_api_key" => "A chave Gemini não está configurada. Configure Ai__ApiKey para usar /ai. Trocar o modelo não corrige a chave ausente.",
+        "provider_http_error" => (failure.StatusCode switch
+        {
+            400 => "O Google/Gemini recusou a solicitação (HTTP 400). Confira a pergunta e a configuração do modelo.",
+            401 or 403 => "O Google/Gemini recusou a chave ou as permissões de acesso. Confira a configuração de Ai__ApiKey e o acesso ao modelo.",
+            404 => "O modelo ou endpoint do Google/Gemini não foi encontrado (HTTP 404).",
+            429 => "O Google/Gemini atingiu um limite de uso ou cota (HTTP 429). Aguarde antes de tentar uma nova análise.",
+            500 => "O Google/Gemini retornou um erro interno (HTTP 500). Tente novamente mais tarde.",
+            502 => "A comunicação com o Google/Gemini falhou (HTTP 502). Tente novamente mais tarde.",
+            503 => "O Google/Gemini está temporariamente indisponível (HTTP 503), possivelmente por sobrecarga. Tente novamente mais tarde.",
+            504 => "O atendimento do Google/Gemini excedeu o tempo limite (HTTP 504). Tente novamente mais tarde.",
+            null => "Falha de comunicação com o Google/Gemini. Tente novamente mais tarde.",
+            _ => FailureMessage
+        }) + ModelAlternative,
+        "invalid_json" or "invalid_provider_response" => "O Google/Gemini retornou uma resposta inválida, incompleta ou fora dos limites desta análise." + ModelAlternative,
+        "invalid_final_answer" => "A resposta do Google/Gemini ficou vazia ou excedeu o limite de tamanho. Envie um novo /ai com uma pergunta mais específica." + ModelAlternative,
+        "database_error" => "Não foi possível consultar o banco de dados nesta análise. Tente novamente mais tarde com um novo /ai.",
+        "operation_cancelled" => "A análise foi cancelada antes de concluir. Envie um novo /ai para tentar novamente.",
+        _ => FailureMessage
+    };
+
+    private const string ModelAlternative = "\n\nUse /model para ver as opções e /model <modelo> para tentar outro modelo manualmente.";
+
     private static FailureDetails DescribeFailure(Exception exception, string stage, bool stopping, bool expired)
     {
         var validation = FinancialToolValidation.Describe(exception);
@@ -100,6 +126,9 @@ public sealed class AiWorker(AiWorkQueue queue, IServiceScopeFactory scopes, Tim
                 System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "Gemini denied access. Check API key restrictions and permissions.",
                 System.Net.HttpStatusCode.NotFound => "Gemini model or endpoint was not found (HTTP 404).",
                 System.Net.HttpStatusCode.TooManyRequests => "Gemini returned a quota or rate limit error (HTTP 429).",
+                System.Net.HttpStatusCode.InternalServerError => "Gemini returned an internal server error (HTTP 500). Try later or select another model manually with /model.",
+                System.Net.HttpStatusCode.ServiceUnavailable => "Gemini is temporarily unavailable (HTTP 503); the service may be overloaded or down. Try later or select another model manually with /model.",
+                System.Net.HttpStatusCode.GatewayTimeout => "Gemini returned a gateway timeout (HTTP 504). Try later or select another model manually with /model.",
                 null => "Gemini transport failed before an HTTP status was available.",
                 _ => "Gemini HTTP request failed; check the status code."
             }),
