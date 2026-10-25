@@ -19,6 +19,21 @@ Para compilar sem executar os testes:
 dotnet build FinanceBot.sln
 ```
 
+## Validação de notas por foto (#22)
+
+Nesta implementação, a autorização de validação se limita a build e testes automatizados com WAF/EF InMemory/HTTP simulado. Não iniciar Docker, Testcontainers, PostgreSQL ou a API manualmente; não executar smoke test, inferência real, publish ou deploy. Para excluir explicitamente qualquer teste relacional opt-in, mesmo se houver conexão configurada no ambiente:
+
+```powershell
+dotnet build FinanceBot.sln --no-restore
+dotnet test FinanceBot.sln --no-build --no-restore --filter "Category!=PostgreSql"
+```
+
+`TelegramWebhookInvoiceTests` atravessa autenticação, categoria antes de IO, seleção de resolução, download HTTP simulado, extração substituída, persistência e relatório. Confere UTC original, linhas repetidas, descrição escolhida/original, nenhum total geral como produto, uma chamada e snapshot do modelo com `/model` concorrente. Cobre rejeição integral intermediária de valores/descrições problemáticos e erros de arquivo antes de Gemini. `GeminiInvoiceExtractionServiceTests` verifica imagem inline, JSON/schema, os quatro nomes de modelo com HTTP fake, ausência de ferramentas e retry, orçamento de foto maior que o de `/ai`, limites de corpo/resposta e divisão Unicode sem perda. Isso não verifica disponibilidade ou qualidade de nenhum modelo real.
+
+`RegisterExpenseInvoiceHandlerTests` usa tempo controlado para descartar resultado tardio sem persistir e para confirmar orçamento independente de gravação. Resultados `NotSaved`/`Unknown` do limite de persistência não mostram IDs como confirmados; valores extremos não convertíveis com segurança para o `double` existente são recusados antes da escrita.
+
+`ExpenseBatchPostgreSqlTests` deixa preparados dois cenários relacionais de inserção/leitura em outro contexto com IDs e rollback integral por uma linha inválida. São opt-in pela variável `FINANCEBOT_POSTGRES_TEST_CONNECTION`, exigem banco de teste descartável explicitamente autorizado e isolam cada teste em schema próprio, removido ao final. Não iniciam Docker nem PostgreSQL. **Esses testes não foram executados nesta entrega**: o filtro `Category!=PostgreSql` os exclui. EF InMemory e geração de SQL não comprovam atomicidade PostgreSQL; essa evidência e a avaliação real de imagem/latência dos quatro modelos permanecem pendentes de ambiente/autorização, antes da liberação. Nenhum publish foi executado, conforme ajuste explícito do usuário.
+
 ## Projetos e escopo atual
 
 - **FinanceBot.UnitTests:** cobre regras de categoria, ciclos, limites e limiares de alerta; também testa o roteamento de comandos, registro e exclusão em repositórios em memória, composição de Infrastructure e envio HTTP ao Telegram.

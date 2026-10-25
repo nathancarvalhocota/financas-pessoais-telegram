@@ -160,6 +160,8 @@ public sealed class DeleteExpenseCommandHandlerTests
             return Task.CompletedTask;
         }
 
+        public Task<ExpenseBatchResult> AddBatchAsync(IReadOnlyList<Expense> expenses, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task AddAsync(Expense expense, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<IReadOnlyList<Expense>> ListByPeriodAsync(DateTime periodStartUtc, DateTime periodEndExclusiveUtc,
             CancellationToken cancellationToken) => throw new NotSupportedException();

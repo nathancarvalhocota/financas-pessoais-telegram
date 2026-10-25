@@ -62,6 +62,23 @@ Opções técnicas, sem comandos novos:
 
 Fila cheia não aceita a tentativa e retorna aviso. Reinícios perdem trabalhos, histórico transitório e deduplicação. Não há retomada ou garantia de entrega; o timeout cancela o trabalho e não inicia envio depois do prazo. Um envio já aceito pelo Telegram não pode ser recolhido. O cliente Gemini limita cada requisição e resposta a 1 MiB: exceder o orçamento encerra a tentativa explicitamente, sem truncar ou apresentar amostra como total. Não há retry ou fallback.
 
+## Configuração de fotos de notas (#22)
+
+A extração reutiliza `Ai:ApiKey` / `Ai__ApiKey` e a seleção global persistida de `/model`. Não há segunda chave, seleção por chat, migration ou acesso ao provedor na inicialização. A modalidade gratuita é uma escolha da conta; o código não habilita faturamento nem contorna cota com outro modelo. Antes da liberação da feature completa (#22–#25), é necessário verificar manualmente acesso e compatibilidade de imagem/JSON dos quatro modelos do catálogo e avaliar notas representativas/latência. Isso não foi executado nesta entrega; os testes usam apenas HTTP simulado.
+
+| Chave (prefixo de ambiente `Invoice__`) | Padrão |
+|---|---|
+| `Invoice:PreparationTimeoutSeconds` | 60 segundos para seleção, arquivo, extração e validação (1–3600) |
+| `Invoice:PersistenceTimeoutSeconds` | 30 segundos próprios para o lote (1–3600), independentes da preparação |
+| `Invoice:MaximumImageBytes` | 10485760 (10 MiB); máximo configurável 20 MiB |
+| `Invoice:MaximumRequestBytes` | 16777216 (16 MiB); máximo configurável 32 MiB, inclui expansão base64 e JSON |
+| `Invoice:MaximumResponseBytes` | 1048576 (1 MiB); máximo configurável 10 MiB |
+| `Invoice:MaximumItems` | 300 linhas; máximo configurável 3000 |
+
+As opções exigem limites positivos e são validadas localmente. O download recusa tamanho declarado/real excessivo e formatos diferentes de JPEG/PNG antes da inferência. O corpo JSON completo da requisição inline também é limitado; nada é truncado silenciosamente. Imagem e resposta são transitórias em memória, sem Files API ou cópias em disco. Os novos clientes HTTP removem loggers automáticos para proteger URLs com token, chave, imagem e corpos. O orçamento do cliente de consultas `/ai` permanece 1 MiB por requisição/resposta.
+
+Fotos não criam um comando textual novo. A lista de `/setcommands` abaixo continua correspondendo aos oito comandos do router; `/info` explica o envio com legenda e apresenta os modelos derivados do catálogo. Atualizações do menu do BotFather e qualquer deploy continuam manuais. Não habilitar a primeira fatia isoladamente: aproveitamento parcial, alertas e tratamento final dependem dos tickets seguintes.
+
 ## Expor o webhook localmente
 
 O Telegram precisa acessar uma URL pública HTTPS. Mantenha a API em execução e abra outro terminal.

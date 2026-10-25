@@ -1,6 +1,7 @@
 using FinanceBot.Domain.Expenses;
 using FinanceBot.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace FinanceBot.Infrastructure.Repositories;
 
@@ -17,6 +18,58 @@ public sealed class ExpenseRepository : IExpenseRepository
     {
         await _financeBotDbContext.Expenses.AddAsync(expense, cancellationToken);
         await _financeBotDbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<ExpenseBatchResult> AddBatchAsync(IReadOnlyList<Expense> expenses, CancellationToken cancellationToken)
+    {
+        if (expenses.Count == 0) return new ExpenseBatchResult.Confirmed(Array.Empty<Expense>());
+        if (cancellationToken.IsCancellationRequested) return new ExpenseBatchResult.NotSaved();
+
+        IDbContextTransaction? transaction = null;
+        bool savingStarted = false;
+        bool commitStarted = false;
+        try
+        {
+            // InMemory is used only by HTTP tests; it does not demonstrate atomicity.
+            if (_financeBotDbContext.Database.IsRelational())
+                transaction = await _financeBotDbContext.Database.BeginTransactionAsync(cancellationToken);
+            _financeBotDbContext.Expenses.AddRange(expenses);
+            savingStarted = true;
+            await _financeBotDbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                commitStarted = true;
+                await transaction.CommitAsync(cancellationToken);
+            }
+            return new ExpenseBatchResult.Confirmed(expenses);
+        }
+        catch (Exception)
+        {
+            // Even a subsequent successful rollback cannot disprove an acknowledged-lost commit.
+            if (commitStarted) return new ExpenseBatchResult.Unknown();
+            if (!savingStarted) return new ExpenseBatchResult.NotSaved();
+            if (transaction is not null)
+            {
+                try
+                {
+                    using var rollbackTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await transaction.RollbackAsync(rollbackTimeout.Token);
+                    return new ExpenseBatchResult.NotSaved();
+                }
+                catch (Exception) { }
+            }
+            return new ExpenseBatchResult.Unknown();
+        }
+        finally
+        {
+            // Never leave uncertain inserts available for a later SaveChanges in this scope.
+            foreach (Expense expense in expenses) _financeBotDbContext.Entry(expense).State = EntityState.Detached;
+            if (transaction is not null)
+            {
+                try { await transaction.DisposeAsync(); }
+                catch (Exception) { /* Disposal cannot change a confirmed or uncertain commit. */ }
+            }
+        }
     }
 
     public async Task<IReadOnlyList<Expense>> ListByPeriodAsync(

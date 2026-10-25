@@ -8,7 +8,7 @@ internal static class TelegramCommandMessages
 
     public const string AiUsage = "Uso correto: /ai <pergunta>. Exemplo: /ai Quanto gastei neste mês?";
 
-    public const string Info =
+    public static readonly string Info =
         "FinanceBot - Comandos disponíveis:\n\n" +
         "/compra <VALOR>, <DESCRICAO>, <CATEGORIA>\n" +
         "Registra uma despesa. Valor aceita virgula ou ponto.\n" +
@@ -44,5 +44,8 @@ internal static class TelegramCommandMessages
         "Consulta ou troca o modelo global para todos os chats autorizados.\n" +
         "Sem argumentos, mostra a seleção e os modelos disponíveis.\n" +
         "Ex: /model gemini-3.8-flash\n\n" +
+        "Fotos de notas: envie uma foto JPEG/PNG com somente a categoria na legenda.\n" +
+        "Cada linha válida vira uma despesa automaticamente; confira o relatório e /listar antes de reenviar.\n\n" +
+        "Modelos disponíveis: " + string.Join(", ", FinanceBot.Domain.Models.ModelCatalog.Models) + "\n\n" +
         "Categorias: Educacao, Lazer, Lanches, Uber, Mercado, Moto, Compras, Outros, Estetica, Limpeza, Saude";
 }

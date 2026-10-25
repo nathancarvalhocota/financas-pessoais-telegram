@@ -3,6 +3,10 @@ using FinanceBot.Api.Ai;
 using FinanceBot.Domain.Models;
 using FinanceBot.Api.Commands;
 using FinanceBot.Api.Commands.Parsing;
+using FinanceBot.Api.Commands.Handlers;
+using FinanceBot.Api.Commands.Formatting;
+using FinanceBot.Api.Commands.Results;
+using FinanceBot.Api.Invoices;
 using FinanceBot.Api.Configuration;
 using FinanceBot.Api.Messaging;
 using Microsoft.Extensions.Options;
@@ -26,6 +30,7 @@ public static class TelegramWebhookEndpoint
         HttpRequest request,
         TelegramCommandRouter telegramCommandRouter,
         TelegramMessageSender telegramMessageSender,
+        RegisterExpenseInvoiceHandler invoiceHandler,
         IOptions<TelegramOptions> telegramOptions,
         AiWorkQueue aiQueue,
         IModelSelectionRepository models,
@@ -57,7 +62,7 @@ public static class TelegramWebhookEndpoint
                 return Results.Ok();
             }
 
-            if (string.IsNullOrWhiteSpace(update.Message.Text))
+            if (string.IsNullOrWhiteSpace(update.Message.Text) && update.Message.Photo is not { Length: > 0 })
             {
                 outcome = "ignored";
                 return Results.Ok();
@@ -76,7 +81,30 @@ public static class TelegramWebhookEndpoint
                 return Results.Ok();
             }
 
-            string receivedText = update.Message.Text.Trim();
+            DateTimeOffset messageDateUtc = ResolveMessageDateUtc(update.Message, timeProvider);
+            if (update.Message.Photo is { Length: > 0 } representations)
+            {
+                stage = "invoice";
+                RegisterExpenseInvoiceResult invoice = await invoiceHandler.HandleAsync(update.Message.Caption,
+                    representations.Select(photo => new InvoicePhoto(photo.FileId, photo.Width, photo.Height, photo.FileSize)).ToArray(),
+                    messageDateUtc, cancellationToken);
+                logger.LogInformation("Invoice processing completed. Stage: {Stage}; registration: {Registration}; reason: {Reason}; status: {StatusCode}.",
+                    invoice.FailureStage ?? "completed", invoice.State, invoice.FailureReason, invoice.StatusCode);
+                stage = "sendInvoiceReport";
+                try
+                {
+                    foreach (string part in InvoiceProcessingResponseFormatter.Format(invoice))
+                        await telegramMessageSender.SendMessageAsync(targetChatId, part, cancellationToken);
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError("Failed to send invoice report. Stage: {Stage}; exception type: {ExceptionType}; status: {StatusCode}.",
+                        stage, exception.GetType().Name, exception is HttpRequestException http ? (int?)http.StatusCode : null);
+                }
+                return Results.Ok();
+            }
+
+            string receivedText = update.Message.Text!.Trim();
             // Unknown command tokens can contain private payloads; only log the supported names.
             recognizedCommand = TelegramCommandParser.Parse(receivedText).Name switch
             {
@@ -91,7 +119,6 @@ public static class TelegramWebhookEndpoint
                 _ => null
             };
             stage = "command";
-            DateTimeOffset messageDateUtc = ResolveMessageDateUtc(update.Message, timeProvider);
 
             if (recognizedCommand == "/ai")
             {

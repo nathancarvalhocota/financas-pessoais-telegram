@@ -12,7 +12,7 @@ A API referencia Domain e Infrastructure. Infrastructure referencia apenas Domai
 
 ## Fluxo de uma mensagem
 
-1. `TelegramWebhookEndpoint` exige um único header `X-Telegram-Bot-Api-Secret-Token` igual a `Telegram:WebhookSecret`. Ausência, valor incorreto ou múltiplos valores retornam HTTP 401 sem execução ou envio. Depois, ignora mensagens sem texto válido e verifica se o chat está em `Telegram:AllowedChatIds`; updates autenticados ignorados e chats não autorizados recebem HTTP 200.
+1. `TelegramWebhookEndpoint` exige um único header `X-Telegram-Bot-Api-Secret-Token` igual a `Telegram:WebhookSecret`. Ausência, valor incorreto ou múltiplos valores retornam HTTP 401 sem execução ou envio. Depois, ignora mensagens sem texto nem foto e verifica se o chat está em `Telegram:AllowedChatIds`; updates autenticados ignorados e chats não autorizados recebem HTTP 200.
 2. `TelegramCommandRouter` identifica o comando e delega ao handler correspondente.
 3. O handler consulta ou altera os dados pelo contrato do repositório em Domain.
 4. A implementação do repositório em Infrastructure consulta ou grava no PostgreSQL.
@@ -35,6 +35,16 @@ O router também delega `/model` a `ModelSelectionCommandHandler`, que valida a 
 `ExpenseListQueryParser` retorna consulta ou falha tipada de `/listar`, sem mensagens prontas. A consulta contém limites UTC com fim exclusivo, `ExpensePeriod` com datas inclusivas e seleção `BillingCycle` ou `DateRange`, e `CategoryFilter` com modo e categorias na ordem informada, inclusive duplicatas. O handler valida sintaxe antes do parser, consulta uma vez, aplica inclusão/exclusão, prepara `ExpenseItem` na ordem recebida do repositório e soma o total. `ListExpensesResult.Success` contém período, filtro, itens e total; lista vazia é sucesso com total zero. `Failure` carrega erro específico e não consulta o repositório. Exceções inesperadas e cancelamento da consulta continuam sendo propagados. O formatter apresenta os dados finais, sem filtrar, somar ou consultar; usa `CategoryCommandMessages` para categoria inválida, como os outros comandos.
 
 ## Composição e integrações
+
+### Notas por foto: primeira fatia (#22)
+
+Fotos seguem um caminho síncrono próprio dentro do webhook: `RegisterExpenseInvoiceHandler` valida a legenda pelo `CategoryCatalog`, captura o modelo global uma vez, escolhe a maior área de imagem e usa `TelegramInvoicePhotoClient` para obter e baixar o arquivo. `IInvoiceExtractionService` e contratos neutros vivem em `Api/Invoices`; `GeminiInvoiceExtractionService` envia a imagem inline e pede JSON estruturado em uma única chamada, sem ferramentas, histórico ou capacidade de escrita. O cliente e seus limites são independentes do cliente de consultas `/ai`, cujo orçamento de 1 MiB não foi ampliado.
+
+O handler não recebe sender, `HttpContext` ou `DbContext`. Valida centavos em `decimal`, a descrição escolhida (até 255 caracteres) e a conversão segura para o `double` existente, antes de criar cada `Expense` pelo domínio. Categoria e instante UTC vêm exclusivamente da legenda e da mensagem. Nesta primeira fatia, extração com problemas é rejeitada integralmente: aproveitamento parcial/conferência pertencem ao #23 e alertas por lote ao #24. A feature completa depende também do tratamento operacional do #25 e não deve ser liberada em produção antes das quatro entregas.
+
+`IExpenseRepository.AddBatchAsync` usa um único `SaveChangesAsync` e uma transação explícita no provedor relacional. Seu resultado distingue `Confirmed`, `NotSaved` (nenhuma escrita iniciada ou rollback comprovado) e `Unknown` (inclusive falha depois de começar o commit). IDs só são apresentados para `Confirmed`. O caminho EF InMemory existe para testes HTTP e não demonstra atomicidade relacional. A preparação tem prazo configurável de 60 segundos; a gravação recebe outro token com orçamento próprio de 30 segundos, sem herdar o prazo restante da preparação.
+
+`InvoiceProcessingResponseFormatter` apresenta o resultado transitório em texto simples, dividido em mensagens de até 4096 caracteres preservando pares Unicode. Nome original só aparece na apresentação quando diferente do escolhido; imagem, JSON e original não são persistidos. Não há fila, deduplicação, retry ou troca automática de modelo para fotos. A confirmação HTTP após tentar enviar o relatório não comprova entrega; reenvios podem duplicar despesas e a conferência manual usa `/listar`.
 
 ### Consultas em linguagem natural
 

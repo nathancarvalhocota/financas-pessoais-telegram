@@ -10,6 +10,8 @@ Uma compra (`Expense`) registra valor, descrição, categoria e data. A API usa 
 
 As categorias válidas são `Educacao`, `Lazer`, `Lanches`, `Uber`, `Mercado`, `Moto`, `Compras`, `Outros`, `Estetica`, `Limpeza` e `Saude`. O código normaliza o texto de entrada removendo acentos, espaços, pontuação e diferenças entre maiúsculas e minúsculas. Essa normalização não cria sinônimos para as categorias.
 
+No registro por foto, a aplicação recebe totais explícitos em `decimal`, exige centavos exatos e verifica a conversão para o `double` existente antes de criar `Expense`. Não arredonda preço inválido nem calcula quantidade por preço. A restrição de descrição a 255 caracteres é validada pelo handler da foto sem acrescentar regra global à entidade ou alterar `/compra`. Só a descrição escolhida é persistida; o original da IA é transitório. Linhas iguais continuam distintas. O conjunto aceito usa uma operação atômica, e somente commit confirmado autoriza apresentar os IDs como registrados. A primeira fatia #22 rejeita integralmente extrações com problemas; a política final de aproveitamento parcial será entregue pelo #23.
+
 ## Ciclo de faturamento e datas
 
 O ciclo começa no dia 15 e termina no dia 14 do mês seguinte. A regra usa a data de negócio no fuso `America/Sao_Paulo`.

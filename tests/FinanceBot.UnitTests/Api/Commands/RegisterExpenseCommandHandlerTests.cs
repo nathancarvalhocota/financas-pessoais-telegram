@@ -165,6 +165,8 @@ public sealed class RegisterExpenseCommandHandlerTests
             if (FailStage == stage) throw Exception;
         }
 
+        public Task<ExpenseBatchResult> AddBatchAsync(IReadOnlyList<Expense> expenses, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task AddAsync(Expense expense, CancellationToken cancellationToken)
         {
             Record("add", cancellationToken);

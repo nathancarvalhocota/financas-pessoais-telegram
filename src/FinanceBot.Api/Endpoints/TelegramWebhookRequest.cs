@@ -21,6 +21,24 @@ public sealed class TelegramMessageRequest
 
     [JsonPropertyName("date")]
     public long? Date { get; init; }
+
+    [JsonPropertyName("caption")]
+    public string? Caption { get; init; }
+
+    [JsonPropertyName("photo")]
+    public TelegramPhotoRequest[]? Photo { get; init; }
+}
+
+public sealed class TelegramPhotoRequest
+{
+    [JsonPropertyName("file_id")]
+    public string FileId { get; init; } = string.Empty;
+    [JsonPropertyName("width")]
+    public int Width { get; init; }
+    [JsonPropertyName("height")]
+    public int Height { get; init; }
+    [JsonPropertyName("file_size")]
+    public long? FileSize { get; init; }
 }
 
 public sealed class TelegramChatRequest

@@ -141,6 +141,8 @@ public sealed class ListExpensesCommandHandlerTests
             return Task.FromResult<IReadOnlyList<Expense>>(Items.Where(item => item.DateUtc >= periodStartUtc && item.DateUtc < periodEndExclusiveUtc).ToList());
         }
 
+        public Task<ExpenseBatchResult> AddBatchAsync(IReadOnlyList<Expense> expenses, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task AddAsync(Expense expense, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<Expense?> FindByIdAsync(int expenseId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task DeleteAsync(Expense expense, CancellationToken cancellationToken) => throw new NotSupportedException();

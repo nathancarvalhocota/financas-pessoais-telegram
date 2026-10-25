@@ -1,6 +1,6 @@
 # FinanceBot
 
-Vocabulário do registro de despesas pessoais e da importação de notas por foto. Os termos de importação descrevem a funcionalidade em planejamento.
+Vocabulário do registro de despesas pessoais e da importação de notas por foto. A primeira fatia de notas inteiramente legíveis está implementada no #22; aproveitamento parcial, conferência, alertas e tratamento operacional completam os tickets seguintes antes da liberação.
 
 ## Language
 
