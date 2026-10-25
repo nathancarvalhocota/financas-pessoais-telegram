@@ -7,8 +7,28 @@ namespace FinanceBot.Api.Commands.Formatting;
 
 public static class InvoiceProcessingResponseFormatter
 {
-    public static IReadOnlyList<string> Format(RegisterExpenseInvoiceResult result)
+    public static IReadOnlyList<string> Format(RegisterExpenseInvoiceResult result) => Prepare(result).Parts;
+
+    public static InvoiceFormattedReport Prepare(RegisterExpenseInvoiceResult result)
     {
+        try { return Build(result); }
+        catch (Exception exception) when (result.State is InvoiceRegistrationState.Confirmed or InvoiceRegistrationState.PartiallyConfirmed or InvoiceRegistrationState.Unknown)
+        {
+            // Once a commit is confirmed or uncertain, presentation cannot ask for another execution.
+            var text = new StringBuilder(result.State == InvoiceRegistrationState.Unknown
+                ? "Resultado da gravação desconhecido. Total registrado desconhecido.\n"
+                : "Despesas registradas (relatório complementar indisponível):\n");
+            if (result.Model is not null) text.AppendLine($"Modelo: {result.Model}");
+            foreach (InvoiceRegisteredExpense expense in result.Expenses)
+                text.AppendLine($"ID {expense.Id}: {expense.Description} — R$ {Money(expense.Amount)}");
+            text.Append("Confira /listar antes de reenviar. A falha do relatório não desfaz registros; reenviar pode duplicar despesas.");
+            return new(Split(text.ToString()), exception.GetType().Name);
+        }
+    }
+
+    private static InvoiceFormattedReport Build(RegisterExpenseInvoiceResult result)
+    {
+        string? formattingExceptionType = null;
         var text = new StringBuilder("Importação de nota\n");
         if (result.Category is { } category) text.AppendLine($"Categoria: {CategoryCatalog.GetDisplayName(category)}");
         if (result.Model is not null) text.AppendLine($"Modelo: {result.Model}");
@@ -66,18 +86,48 @@ public static class InvoiceProcessingResponseFormatter
                 _ => "Conferência de totais: impossível com as bases disponíveis."
             });
             foreach (string issue in result.Issues) text.AppendLine($"Aviso: {issue}");
-            if (result.Progress is { } progress)
-                text.AppendLine(ExpenseFinancialFeedbackFormatter.FormatProgress(progress));
-            if (result.Alert is { } alert)
-                text.AppendLine(ExpenseFinancialFeedbackFormatter.FormatAlert(alert));
+            try
+            {
+                if (result.Progress is { } progress)
+                    text.AppendLine(ExpenseFinancialFeedbackFormatter.FormatProgress(progress));
+                if (result.Alert is { } alert)
+                    text.AppendLine(ExpenseFinancialFeedbackFormatter.FormatAlert(alert));
+            }
+            catch (Exception exception)
+            {
+                formattingExceptionType = exception.GetType().Name;
+                text.AppendLine("Aviso: apresentação de limite e alerta indisponível. As despesas acima continuam confirmadas; confira /listar e não repita o registro por esse aviso.");
+            }
             if (result.FinancialEvaluationUnavailable)
                 text.AppendLine("Aviso: avaliação de limite e alerta indisponível. As despesas acima continuam confirmadas; não repita o registro por esse aviso.");
             if (result.FailureReason is not null)
-                text.AppendLine($"Falha na etapa {result.FailureStage}. Confira a foto e use /model para consultar ou trocar o modelo manualmente.");
+                text.AppendLine(FailureMessage(result));
             text.Append("Confira /listar; corrija com /compra ou /deletar <ID>. Reenviar a nota inteira pode duplicar despesas já salvas.");
         }
-        return Split(text.ToString());
+        return new(Split(text.ToString()), formattingExceptionType);
     }
+
+    private static string FailureMessage(RegisterExpenseInvoiceResult result) => result.FailureReason switch
+    {
+        "missing_api_key" => "A chave Gemini não está configurada. Configure Ai:ApiKey (Ai__ApiKey). Trocar /model não corrige a chave ausente.",
+        "quota_exceeded" => "Limite ou cota do provedor atingido (HTTP 429). Consulte /model para trocar manualmente, se outra opção estiver disponível na conta.",
+        "provider_authentication" => "O provedor recusou a chave ou o acesso ao modelo. Confira Ai__ApiKey e as permissões; consulte /model para troca manual quando apropriado.",
+        "blocked_content" => "O provedor bloqueou a leitura da imagem. Confira a foto e o modelo em /model.",
+        "empty_content" => "O provedor não retornou conteúdo de leitura. Confira a foto e o modelo em /model.",
+        "preparation_timeout" => "O prazo de preparação da foto esgotou antes da gravação.",
+        "operation_timeout" => "Uma operação excedeu seu tempo limite. Confira o estado de gravação acima e /listar antes de reenviar.",
+        "cancelled" => "O processamento foi cancelado. Confira o estado de gravação acima e /listar antes de reenviar.",
+        "transport_error" => "Falha de transporte na obtenção ou leitura da foto. Confira a conexão e o modelo em /model quando a falha for do provedor.",
+        "http_error" => $"Falha HTTP na integração (status {result.StatusCode}). Confira a conexão e consulte /model quando a falha for do provedor.",
+        "size_limit" or "request_limit" or "item_limit" => "O arquivo, a requisição, a resposta ou a quantidade de linhas excedeu um limite configurado. Nada foi truncado; confira a foto.",
+        "invalid_format" or "invalid_image" => "Formato de imagem inválido. Envie a nota como foto JPEG ou PNG.",
+        "invalid_json" or "invalid_root" or "invalid_response" or "incomplete_response" => "A leitura retornou JSON ou conteúdo inválido/incompleto. Confira a foto e consulte /model para troca manual quando apropriado.",
+        "invalid_model" => "A seleção global de modelo é inválida. Consulte /model e escolha uma opção do catálogo.",
+        "commit_unknown" => "O banco não confirmou o resultado da gravação. Consulte /listar antes de qualquer reenvio.",
+        "not_saved" => "A gravação não foi concluída e nenhuma despesa desse lote foi salva.",
+        "database_error" => "Falha de banco. Confira o estado de gravação acima e consulte /listar antes de reenviar.",
+        _ => $"Não foi possível concluir a etapa {result.FailureStage}. Confira o estado de gravação acima e /listar antes de reenviar."
+    };
 
     private static string Money(decimal amount) => amount.ToString("F2", CultureInfo.GetCultureInfo("pt-BR"));
     private static string Amount(decimal? amount, string unavailable) => amount is { } value ? $"R$ {Money(value)}" : unavailable;
@@ -110,3 +160,5 @@ public static class InvoiceProcessingResponseFormatter
         return parts;
     }
 }
+
+public sealed record InvoiceFormattedReport(IReadOnlyList<string> Parts, string? ExceptionType = null);

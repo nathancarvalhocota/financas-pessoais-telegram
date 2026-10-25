@@ -27,6 +27,18 @@ public sealed class TelegramMessageRequest
 
     [JsonPropertyName("photo")]
     public TelegramPhotoRequest[]? Photo { get; init; }
+
+    [JsonPropertyName("document")]
+    public TelegramDocumentRequest? Document { get; init; }
+}
+
+public sealed class TelegramDocumentRequest
+{
+    [JsonPropertyName("mime_type")]
+    public string? MimeType { get; init; }
+
+    [JsonPropertyName("file_name")]
+    public string? FileName { get; init; }
 }
 
 public sealed class TelegramPhotoRequest

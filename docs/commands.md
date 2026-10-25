@@ -4,9 +4,9 @@ Os comandos abaixo são processados pela API. As categorias aceitas são `educac
 
 O parsing dos quatro comandos financeiros limita cada execução de expressão regular a um segundo. Se esse limite for atingido, o comando retorna a orientação de sintaxe já existente, sem acessar os repositórios.
 
-## Foto de nota — registro, conferência e alertas (#22–#24)
+## Foto de nota — registro, conferência, alertas e falhas (#22–#25)
 
-Envie uma foto JPEG/PNG da nota e escreva somente a categoria na legenda, por exemplo `Mercado`. Sem legenda válida, o bot informa as categorias sem baixar a imagem nem chamar Gemini. A maior resolução disponível é usada uma única vez. PDFs, documentos e união de álbuns não são suportados. O processamento aguarda dentro do webhook; cada envio é independente.
+Envie uma foto JPEG/PNG da nota e escreva somente a categoria na legenda, por exemplo `Mercado`. Sem legenda válida, o bot informa as categorias sem baixar a imagem nem chamar Gemini. A maior resolução disponível é usada uma única vez. PDFs, documentos e união de álbuns não são suportados para importação. Ao receber imagem ou PDF como documento de um chat autorizado, o bot apenas orienta reenviar a nota como FOTO JPEG/PNG com a categoria na legenda, sem baixar, chamar IA ou registrar despesas. Outros anexos continuam ignorados. O processamento de fotos aguarda dentro do webhook; cada envio é independente.
 
 Cada linha elegível gera uma despesa com total explícito positivo em centavos, categoria da legenda e data original da mensagem. Não há confirmação prévia, multiplicação de quantidade por preço, deduplicação de linhas nem registro do total geral como produto. A descrição legível interpretada é usada quando segura; em dúvida na expansão, mantém-se o original legível. O relatório mostra modelo, categoria, IDs confirmados, descrições e valores, com o original quando diferente. Relatórios longos são divididos em partes ordenadas de até 4096 caracteres, em texto simples, preservando pares Unicode e todos os itens.
 
@@ -16,9 +16,13 @@ A conferência apresenta o total geral confiável da nota, a soma elegível extr
 
 Depois do commit confirmado, o relatório apresenta o progresso da categoria e, quando cruzado, o maior alerta de gasto de 125%, 150% ou 200% do ciclo anterior completo, uma vez para o lote efetivamente salvo. Usa o ciclo da data original da mensagem; itens rejeitados ficam fora dessa avaliação. Igualar o limite não significa ultrapassá-lo. Ausência de limite ou histórico é normal. Se a consulta financeira falhar, os IDs e valores continuam confirmados e o aviso de avaliação indisponível não solicita nova gravação.
 
-O tratamento operacional final (#25) ainda integra a entrega completa; não liberar em produção antes dela. `/model` seleciona o mesmo modelo global já usado por `/ai` e uma troca não afeta foto em andamento.
+`/model` seleciona o mesmo modelo global já usado por `/ai` e uma troca não afeta foto em andamento. O relatório distingue cota/limite, autenticação/acesso, bloqueio, conteúdo ausente, JSON inválido, transporte e limites de arquivo/resposta. Quando apropriado, orienta troca manual pelo `/model`; chave ausente pede `Ai__ApiKey`, sem tentar outro modelo. Nenhuma dessas falhas provoca retry automático.
 
 Falha anterior à gravação ou rollback comprovado informa que nada foi salvo. Resultado incerto do commit não confirma IDs nem total zero. Confira `/listar` antes de reenviar, sobretudo se não recebeu todas as partes. Corrija manualmente com `/compra` e `/deletar <ID>`; reenviar a nota inteira pode duplicar registros. Não há retry automático, fallback ou histórico de importações.
+
+A preparação tem prazo padrão de 60 segundos; expiração ou cancelamento antes da gravação impede registrar resultado tardio. A gravação tem orçamento independente padrão de 30 segundos. Timeout ou cancelamento durante commit não comprova rollback. Uma falha posterior de consulta, apresentação acessória ou envio mantém as despesas confirmadas. Se falhar uma parte do relatório, o bot para o envio, sem repetir as partes ou o lote. HTTP 200 não comprova que todas as partes chegaram ao usuário.
+
+As quatro fatias estão implementadas; antes do uso em produção permanecem as verificações operacionais autorizadas da conta/modelos e de notas representativas. Elas não foram executadas pelos testes simulados desta entrega.
 
 ## `/compra` — registrar uma compra
 

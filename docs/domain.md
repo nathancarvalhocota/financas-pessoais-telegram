@@ -14,6 +14,8 @@ No registro por foto, a aplicação recebe totais explícitos em `decimal`, exig
 
 Na conferência da nota, as bases distintas são o total geral confiável, a soma dos itens elegíveis extraídos e a soma das despesas confirmadas. As diferenças são total geral menos soma elegível e soma elegível menos total registrado, preservando sinal. Cada valor `double` confirmado é normalizado para duas casas antes da soma decimal, removendo apenas resíduos binários. Um centavo real continua sendo divergência. Ausência/invalidade do total geral torna a conferência impossível, sem impedir o registro dos itens válidos; divergência também não bloqueia nem ajusta valores. Totais iguais não comprovam leitura completa nem apagam rejeições. Em commit incerto, o total registrado é desconhecido, nunca zero; a conferência não pode ser declarada consistente sem essa base. O registro parcial por rejeições não é aplicação parcial da transação.
 
+A confirmação financeira depende do resultado do commit, não da entrega do relatório. Falha anterior à gravação ou rollback comprovado permite afirmar que nada foi salvo; timeout/cancelamento durante commit, isoladamente, não permitem essa conclusão. Depois da confirmação, falha de avaliação, apresentação ou envio não desfaz despesas nem autoriza repeti-las automaticamente. Cada envio/reentrega é independente e pode duplicar registros, sem memória de importações; `/listar` é a conferência manual aceita.
+
 ## Ciclo de faturamento e datas
 
 O ciclo começa no dia 15 e termina no dia 14 do mês seguinte. A regra usa a data de negócio no fuso `America/Sao_Paulo`.

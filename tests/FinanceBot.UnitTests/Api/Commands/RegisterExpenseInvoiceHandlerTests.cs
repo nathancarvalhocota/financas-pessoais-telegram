@@ -16,6 +16,24 @@ namespace FinanceBot.UnitTests.Api.Commands;
 
 public sealed class RegisterExpenseInvoiceHandlerTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CallerCancellationBeforePersistenceNeverWrites(bool duringExtraction)
+    {
+        using var cancellation = new CancellationTokenSource();
+        if (!duringExtraction) cancellation.Cancel();
+        var repository = new BatchRepository();
+        var extractor = new Extractor(() => cancellation.Cancel());
+
+        RegisterExpenseInvoiceResult result = await Handler(repository, extractor, new InvoiceClock())
+            .HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, cancellation.Token);
+
+        Assert.Equal(InvoiceRegistrationState.NotSaved, result.State);
+        Assert.Equal("cancelled", result.FailureReason);
+        Assert.Equal(0, repository.Calls);
+    }
+
     [Fact]
     public async Task LateExtractionIgnoringCancellationCannotStartPersistence()
     {
@@ -24,7 +42,7 @@ public sealed class RegisterExpenseInvoiceHandlerTests
         var extractor = new Extractor(() => clock.Advance(TimeSpan.FromSeconds(61)));
         RegisterExpenseInvoiceResult result = await Handler(repository, extractor, clock).HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, CancellationToken.None);
         Assert.Equal(InvoiceRegistrationState.NotSaved, result.State);
-        Assert.Equal("cancelled", result.FailureReason);
+        Assert.Equal("preparation_timeout", result.FailureReason);
         Assert.Equal(0, repository.Calls);
     }
 

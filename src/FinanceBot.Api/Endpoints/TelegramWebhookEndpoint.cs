@@ -62,7 +62,8 @@ public static class TelegramWebhookEndpoint
                 return Results.Ok();
             }
 
-            if (string.IsNullOrWhiteSpace(update.Message.Text) && update.Message.Photo is not { Length: > 0 })
+            bool needsPhotoGuidance = NeedsPhotoGuidance(update.Message.Document);
+            if (string.IsNullOrWhiteSpace(update.Message.Text) && update.Message.Photo is not { Length: > 0 } && !needsPhotoGuidance)
             {
                 outcome = "ignored";
                 return Results.Ok();
@@ -81,6 +82,18 @@ public static class TelegramWebhookEndpoint
                 return Results.Ok();
             }
 
+            if (needsPhotoGuidance && string.IsNullOrWhiteSpace(update.Message.Text) && update.Message.Photo is not { Length: > 0 })
+            {
+                stage = "sendInvoicePhotoGuidance";
+                TelegramMessageDelivery delivery = await telegramMessageSender.SendInvoicePartAsync(targetChatId,
+                    "Reenvie a nota como FOTO JPEG/PNG, com somente a categoria na legenda (exemplo: Mercado). Nenhuma despesa foi salva.",
+                    cancellationToken);
+                if (!delivery.Accepted)
+                    logger.LogError("Failed to send invoice photo guidance. Stage: {Stage}; exception type: {ExceptionType}; status: {StatusCode}.",
+                        stage, delivery.ExceptionType, delivery.StatusCode);
+                return Results.Ok();
+            }
+
             DateTimeOffset messageDateUtc = ResolveMessageDateUtc(update.Message, timeProvider);
             if (update.Message.Photo is { Length: > 0 } representations)
             {
@@ -88,19 +101,33 @@ public static class TelegramWebhookEndpoint
                 RegisterExpenseInvoiceResult invoice = await invoiceHandler.HandleAsync(update.Message.Caption,
                     representations.Select(photo => new InvoicePhoto(photo.FileId, photo.Width, photo.Height, photo.FileSize)).ToArray(),
                     messageDateUtc, cancellationToken);
-                logger.LogInformation("Invoice processing completed. Stage: {Stage}; registration: {Registration}; reason: {Reason}; status: {StatusCode}.",
-                    invoice.FailureStage ?? "completed", invoice.State, invoice.FailureReason, invoice.StatusCode);
+                InvoiceFormattedReport report = InvoiceProcessingResponseFormatter.Prepare(invoice);
                 stage = "sendInvoiceReport";
-                try
+                int acceptedParts = 0;
+                TelegramMessageDelivery? failedDelivery = null;
+                foreach (string part in report.Parts)
                 {
-                    foreach (string part in InvoiceProcessingResponseFormatter.Format(invoice))
-                        await telegramMessageSender.SendMessageAsync(targetChatId, part, cancellationToken);
+                    TelegramMessageDelivery delivery = await telegramMessageSender.SendInvoicePartAsync(targetChatId, part, cancellationToken);
+                    if (!delivery.Accepted)
+                    {
+                        failedDelivery = delivery;
+                        break;
+                    }
+                    acceptedParts++;
                 }
-                catch (Exception exception)
-                {
-                    logger.LogError("Failed to send invoice report. Stage: {Stage}; exception type: {ExceptionType}; status: {StatusCode}.",
-                        stage, exception.GetType().Name, exception is HttpRequestException http ? (int?)http.StatusCode : null);
-                }
+                bool hasFailure = failedDelivery is not null || invoice.FailureReason is not null
+                    || invoice.FinancialEvaluationUnavailable || report.ExceptionType is not null;
+                logger.Log(hasFailure ? LogLevel.Error : LogLevel.Information,
+                    new EventId(1300, "InvoiceProcessingCompleted"),
+                    "Invoice processing completed. Request: {RequestId}; duration ms: {DurationMs}; stage: {Stage}; registration: {Registration}; delivery: {Delivery}; failure stage: {FailureStage}; reason: {Reason}; exception type: {ExceptionType}; status: {StatusCode}; delivery exception type: {DeliveryExceptionType}; delivery status: {DeliveryStatusCode}; financial exception type: {FinancialExceptionType}; formatting exception type: {FormattingExceptionType}; accepted parts: {AcceptedParts}; planned parts: {PlannedParts}.",
+                    request.HttpContext.TraceIdentifier, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                    failedDelivery is not null ? stage : report.ExceptionType is not null ? "formatInvoiceReport"
+                        : invoice.FailureStage ?? (invoice.FinancialEvaluationUnavailable ? "financialEvaluation" : "completed"),
+                    invoice.State, failedDelivery is null ? "http_accepted" : "failed",
+                    invoice.FailureStage, invoice.FailureReason,
+                    invoice.FailureExceptionType, invoice.StatusCode,
+                    failedDelivery?.ExceptionType, failedDelivery?.StatusCode,
+                    invoice.FinancialEvaluationExceptionType, report.ExceptionType, acceptedParts, report.Parts.Count);
                 return Results.Ok();
             }
 
@@ -199,6 +226,20 @@ public static class TelegramWebhookEndpoint
                 stage,
                 exceptionType);
         }
+    }
+
+    private static bool NeedsPhotoGuidance(TelegramDocumentRequest? document)
+    {
+        if (document is null) return false;
+        string? mimeType = document.MimeType?.Split(';', 2)[0].Trim();
+        if (mimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
+            || string.Equals(mimeType, "application/pdf", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.IsNullOrWhiteSpace(mimeType) && !string.Equals(mimeType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return Path.GetExtension(document.FileName?.Trim() ?? string.Empty).ToLowerInvariant() is
+            ".pdf" or ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp" or ".tif" or ".tiff"
+            or ".heic" or ".heif" or ".avif" or ".svg" or ".ico" or ".jfif";
     }
 
     private static DateTimeOffset ResolveMessageDateUtc(TelegramMessageRequest messageRequest, TimeProvider timeProvider)

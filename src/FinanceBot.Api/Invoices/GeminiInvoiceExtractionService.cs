@@ -38,18 +38,31 @@ public sealed class GeminiInvoiceExtractionService(HttpClient httpClient, IOptio
         request.Headers.Add("x-goog-api-key", ai.Value.ApiKey);
         request.Content = new ByteArrayContent(payload);
         request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-        using HttpResponseMessage response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (!response.IsSuccessStatusCode) throw new InvoiceProcessingException("provider", "http_error", (int)response.StatusCode);
+        using HttpResponseMessage response = await SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new InvoiceProcessingException("provider", response.StatusCode switch
+        {
+            System.Net.HttpStatusCode.TooManyRequests => "quota_exceeded",
+            System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "provider_authentication",
+            _ => "http_error"
+        }, (int)response.StatusCode);
         byte[] body = await InvoiceContentReader.ReadAsync(response.Content, options.Value.MaximumResponseBytes, "provider", cancellationToken);
+        if (body.Length == 0) throw new InvoiceProcessingException("provider", "empty_content");
         try
         {
             using JsonDocument document = JsonDocument.Parse(body);
             JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("error", out _)
-                || root.TryGetProperty("promptFeedback", out var feedback) && feedback.TryGetProperty("blockReason", out _)
-                || !root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array || candidates.GetArrayLength() != 1)
+            if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("error", out _))
                 throw new InvoiceProcessingException("provider", "invalid_response");
+            if (root.TryGetProperty("promptFeedback", out var feedback) && feedback.ValueKind == JsonValueKind.Object && feedback.TryGetProperty("blockReason", out _))
+                throw new InvoiceProcessingException("provider", "blocked_content");
+            if (!root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array)
+                throw new InvoiceProcessingException("provider", "invalid_response");
+            if (candidates.GetArrayLength() == 0) throw new InvoiceProcessingException("provider", "empty_content");
+            if (candidates.GetArrayLength() != 1) throw new InvoiceProcessingException("provider", "invalid_response");
             JsonElement candidate = candidates[0];
+            if (candidate.TryGetProperty("finishReason", out var finishReason) && finishReason.ValueKind == JsonValueKind.String
+                && finishReason.GetString() is "SAFETY" or "BLOCKLIST" or "PROHIBITED_CONTENT" or "RECITATION")
+                throw new InvoiceProcessingException("provider", "blocked_content");
             if (!candidate.TryGetProperty("finishReason", out var finish) || finish.GetString() != "STOP"
                 || !candidate.TryGetProperty("content", out var content) || !content.TryGetProperty("role", out var role) || role.GetString() != "model"
                 || !content.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array)
@@ -62,10 +75,20 @@ public sealed class GeminiInvoiceExtractionService(HttpClient httpClient, IOptio
                     throw new InvoiceProcessingException("provider", "invalid_response");
                 text.Append(piece.GetString());
             }
+            if (string.IsNullOrWhiteSpace(text.ToString())) throw new InvoiceProcessingException("provider", "empty_content");
             return ParseExtraction(text.ToString(), options.Value.MaximumItems);
         }
         catch (JsonException) { throw new InvoiceProcessingException("extraction", "invalid_json"); }
         catch (InvalidOperationException) { throw new InvoiceProcessingException("extraction", "invalid_response"); }
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        try { return await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken); }
+        catch (HttpRequestException exception)
+        {
+            throw new InvoiceProcessingException("provider", "transport_error", (int?)exception.StatusCode, exception.GetType().Name);
+        }
     }
 
     public static InvoiceExtractionResult ParseExtraction(string json, int maximumItems)

@@ -43,22 +43,22 @@ public sealed class ExpenseRepository : IExpenseRepository
             }
             return new ExpenseBatchResult.Confirmed(expenses);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             // Even a subsequent successful rollback cannot disprove an acknowledged-lost commit.
-            if (commitStarted) return new ExpenseBatchResult.Unknown();
-            if (!savingStarted) return new ExpenseBatchResult.NotSaved();
+            if (commitStarted) return new ExpenseBatchResult.Unknown { FailureExceptionType = exception.GetType().Name };
+            if (!savingStarted) return new ExpenseBatchResult.NotSaved { FailureExceptionType = exception.GetType().Name };
             if (transaction is not null)
             {
                 try
                 {
                     using var rollbackTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                     await transaction.RollbackAsync(rollbackTimeout.Token);
-                    return new ExpenseBatchResult.NotSaved();
+                    return new ExpenseBatchResult.NotSaved { FailureExceptionType = exception.GetType().Name };
                 }
                 catch (Exception) { }
             }
-            return new ExpenseBatchResult.Unknown();
+            return new ExpenseBatchResult.Unknown { FailureExceptionType = exception.GetType().Name };
         }
         finally
         {

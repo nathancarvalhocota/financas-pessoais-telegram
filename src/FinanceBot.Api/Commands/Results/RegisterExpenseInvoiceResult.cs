@@ -51,4 +51,6 @@ public sealed record RegisterExpenseInvoiceResult(
     public CategoryLimitProgress? Progress { get; init; }
     public SpendingPaceAlert? Alert { get; init; }
     public bool FinancialEvaluationUnavailable { get; init; }
+    public string? FailureExceptionType { get; init; }
+    public string? FinancialEvaluationExceptionType { get; init; }
 }

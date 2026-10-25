@@ -35,17 +35,18 @@ public sealed class RegisterExpenseInvoiceHandler(
         using var preparation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            model = await models.GetSelectedModelAsync(preparation.Token);
+            preparation.Token.ThrowIfCancellationRequested();
+            model = await models.GetSelectedModelAsync(preparation.Token).WaitAsync(preparation.Token);
             preparation.Token.ThrowIfCancellationRequested();
             if (!ModelCatalog.Contains(model)) throw new InvoiceProcessingException("selection", "invalid_model");
             stage = "download";
             InvoicePhoto? photo = representations.OrderByDescending(p => (long)p.Width * p.Height)
                 .ThenByDescending(p => p.Width).ThenByDescending(p => p.Height).ThenBy(p => p.FileId, StringComparer.Ordinal).FirstOrDefault();
             if (photo is null) throw new InvoiceProcessingException("download", "invalid_photo");
-            InvoiceImage image = await photos.DownloadAsync(photo, preparation.Token);
+            InvoiceImage image = await photos.DownloadAsync(photo, preparation.Token, nextStage => stage = nextStage).WaitAsync(preparation.Token);
             preparation.Token.ThrowIfCancellationRequested();
             stage = "extraction";
-            InvoiceExtractionResult extracted = await extraction.ExtractAsync(model, image, preparation.Token);
+            InvoiceExtractionResult extracted = await extraction.ExtractAsync(model, image, preparation.Token).WaitAsync(preparation.Token);
             preparation.Token.ThrowIfCancellationRequested();
             stage = "validation";
             if (extracted.Items.Count > options.Value.MaximumItems)
@@ -111,27 +112,37 @@ public sealed class RegisterExpenseInvoiceHandler(
                         cancellationToken, normalizeCents: true);
                     return confirmation with { Progress = feedback.Progress, Alert = feedback.Alert };
                 }
-                catch (Exception)
+                catch (Exception exception)
                 {
                     // This is strictly after confirmed commit. An accessory failure must never request another write.
-                    return confirmation with { FinancialEvaluationUnavailable = true };
+                    return confirmation with { FinancialEvaluationUnavailable = true, FinancialEvaluationExceptionType = exception.GetType().Name };
                 }
             }
-            return saved is ExpenseBatchResult.NotSaved
+            RegisterExpenseInvoiceResult failure = saved is ExpenseBatchResult.NotSaved
                 ? Result(InvoiceRegistrationState.NotSaved, failureStage: stage, reason: "not_saved")
                 : Result(InvoiceRegistrationState.Unknown, failureStage: stage, reason: "commit_unknown", registeredTotal: null);
+            return failure with { FailureExceptionType = saved.FailureExceptionType };
         }
         catch (InvoiceProcessingException exception)
         {
-            return Result(InvoiceRegistrationState.NotSaved, failureStage: exception.Stage, reason: exception.Reason, statusCode: exception.StatusCode);
+            return Result(InvoiceRegistrationState.NotSaved, failureStage: exception.Stage, reason: exception.Reason, statusCode: exception.StatusCode)
+                with { FailureExceptionType = exception.FailureExceptionType ?? exception.GetType().Name };
         }
-        catch (Exception exception) when (exception is HttpRequestException or JsonException or OperationCanceledException or DbException)
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or OperationCanceledException or TimeoutException or DbException)
         {
             // Once persistence has started, cancellation or transport alone cannot prove rollback.
             return Result(stage == "persistence" ? InvoiceRegistrationState.Unknown : InvoiceRegistrationState.NotSaved,
-                failureStage: stage, reason: exception is OperationCanceledException ? "cancelled" : "operation_failed",
+                failureStage: stage, reason: exception switch
+                {
+                    OperationCanceledException when stage != "persistence" && deadline.IsCancellationRequested => "preparation_timeout",
+                    OperationCanceledException => "cancelled",
+                    TimeoutException => "operation_timeout",
+                    HttpRequestException => "transport_error",
+                    JsonException => "invalid_json",
+                    _ => "database_error"
+                },
                 statusCode: exception is HttpRequestException http ? (int?)http.StatusCode : null,
-                registeredTotal: stage == "persistence" ? null : 0);
+                registeredTotal: stage == "persistence" ? null : 0) with { FailureExceptionType = exception.GetType().Name };
         }
 
         RegisterExpenseInvoiceResult Result(InvoiceRegistrationState state, IReadOnlyList<InvoiceRegisteredExpense>? registered = null,

@@ -48,6 +48,7 @@ internal static class TelegramCommandMessages
         "Cada linha válida vira uma despesa automaticamente; confira o relatório e /listar antes de reenviar.\n\n" +
         "Limites e alertas são avaliados uma vez para o lote confirmado.\n" +
         "Itens rejeitados e conferência dos totais aparecem no relatório; divergências não ajustam valores.\n\n" +
+        "Sem resposta ou com gravação incerta, consulte /listar: reenviar a nota pode duplicar despesas.\n\n" +
         "Modelos disponíveis: " + string.Join(", ", FinanceBot.Domain.Models.ModelCatalog.Models) + "\n\n" +
         "Categorias: Educacao, Lazer, Lanches, Uber, Mercado, Moto, Compras, Outros, Estetica, Limpeza, Saude";
 }

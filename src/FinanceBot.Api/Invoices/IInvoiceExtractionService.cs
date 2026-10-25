@@ -30,9 +30,10 @@ public sealed record InvoiceExtractionResult(
     decimal? InvoiceTotal,
     IReadOnlyList<string> Issues);
 
-public sealed class InvoiceProcessingException(string stage, string reason, int? statusCode = null) : Exception("Invoice processing failed.")
+public sealed class InvoiceProcessingException(string stage, string reason, int? statusCode = null, string? failureExceptionType = null) : Exception("Invoice processing failed.")
 {
     public string Stage { get; } = stage;
     public string Reason { get; } = reason;
     public int? StatusCode { get; } = statusCode;
+    public string? FailureExceptionType { get; } = failureExceptionType;
 }

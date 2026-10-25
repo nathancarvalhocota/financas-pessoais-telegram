@@ -30,6 +30,7 @@ WebApplication app = builder.Build();
 
 // Validate before migrations: ValidateOnStart alone runs later, when the host starts.
 _ = app.Services.GetRequiredService<IOptions<TelegramOptions>>().Value;
+_ = app.Services.GetRequiredService<IOptions<InvoiceOptions>>().Value;
 
 await app.Services.InitializeDatabaseAsync(app.Logger);
 

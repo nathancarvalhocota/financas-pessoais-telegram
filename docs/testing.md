@@ -19,16 +19,20 @@ Para compilar sem executar os testes:
 dotnet build FinanceBot.sln
 ```
 
-## Validação de notas por foto (#22–#24)
+## Validação de notas por foto (#22–#25)
 
 Nesta implementação, a autorização de validação se limita a build e testes automatizados com WAF/EF InMemory/HTTP simulado. Não iniciar Docker, Testcontainers, PostgreSQL ou a API manualmente; não executar smoke test, inferência real, publish ou deploy. Para excluir explicitamente qualquer teste relacional opt-in, mesmo se houver conexão configurada no ambiente:
 
 ```powershell
 dotnet build FinanceBot.sln --no-restore
 dotnet test FinanceBot.sln --no-build --no-restore --filter "Category!=PostgreSql"
+dotnet build FinanceBot.sln --configuration Release --no-restore
+dotnet test FinanceBot.sln --configuration Release --no-build --no-restore --filter "Category!=PostgreSql"
 ```
 
 `TelegramWebhookInvoiceTests` atravessa autenticação, categoria antes de IO, seleção de resolução, download HTTP simulado, extração substituída, persistência e relatório. Confere UTC original, linhas repetidas, descrição escolhida/original, nenhum total geral como produto, uma chamada e snapshot do modelo com `/model` concorrente. Cobre rejeição local de valores/descrições problemáticos com preservação dos demais itens e erros de arquivo antes de Gemini. `GeminiInvoiceExtractionServiceTests` verifica imagem inline, JSON/schema, os quatro nomes de modelo com HTTP fake, ausência de ferramentas e retry, orçamento de foto maior que o de `/ai`, limites de corpo/resposta e divisão Unicode sem perda. Isso não verifica disponibilidade ou qualidade de nenhum modelo real.
+
+`TelegramWebhookInvoiceDocumentTests` verifica a orientação estática para imagens/PDFs enviados como documento, por MIME e por extensão quando MIME está ausente/genérico. Probes falham em qualquer consulta de modelo, download, extração ou acesso ao repositório, comprovando que o aviso não inicia importação. Cobre autenticação ausente/incorreta/múltipla, chat não autorizado, anexos não relacionados ignorados, precedência de texto/foto e falha do envio do aviso sem retry. Nomes e legendas privados não aparecem no aviso nem nos logs. Documentos/PDFs continuam sem suporte de importação.
 
 `TelegramWebhookInvoicePartialTests` cobre mistura de válidos/rejeitados, expansão incerta com fallback ao original, linhas repetidas, problemas globais preservados mesmo com totais iguais, total igual/divergente em um centavo/indisponível e lote sem elegíveis sem chamada de gravação. Cenários com o adaptador Gemini real e HTTP simulado distinguem JSON/raiz inválidos de erros locais, incluindo números que seriam arredondados ao converter para `decimal` e total geral malformado. O relatório longo é verificado através do webhook: todos os IDs/descrições efetivamente salvos, rejeições na ordem e sem repetição, texto literal e partes de até 4096 caracteres sem quebrar pares Unicode.
 
@@ -39,6 +43,12 @@ dotnet test FinanceBot.sln --no-build --no-restore --filter "Category!=PostgreSq
 `TelegramWebhookInvoiceFinancialTests` cobre maior cruzamento de 125%, 150% e 200% uma vez por lote, igualdade/ultrapassagem do limite, ausência normal de limite/histórico, ciclo original com limites UTC e somente o valor efetivamente salvo em leitura parcial. Inclui igualdade de 0,10 + 0,20 com limite de 0,30, fronteiras fracionárias de 125% e 150% e ausência de alerta repetido por resíduo na subtração. Falhas nas consultas de limite/ciclo atual/ciclo anterior mantêm dados efetivamente gravados, IDs, rejeições e conferência com HTTP 200 e aviso de avaliação indisponível. Um relatório longo preserva todos os produtos e apresenta limite/alerta uma vez após a confirmação.
 
 Os testes focados do handler conferem uma única gravação do lote antes de `limit`, `current` e `previous`, uma leitura atual compartilhada, períodos inclusivo/exclusivo, propagação do token de consulta e os três estados de comparação por categoria. Gravação não confirmada não inicia avaliação; falha ou cancelamento depois do commit preserva a confirmação sem compensação. As regressões existentes de `/compra`, inclusive mensagens exatas, ordem de persistência e propagação de falhas de consulta, exercitam a colaboração financeira extraída e continuam obrigatórias.
+
+`TelegramWebhookInvoiceFailureTests` usa o adaptador Gemini real com HTTP simulado para cota, autenticação/acesso, bloqueio, conteúdo vazio, JSON, transporte e chave ausente. Verifica dados, modelo informado, diagnóstico por etapa, ausência de retry e logs seguros em Trace. Uma falha no envio do aviso preserva o status/tipo da causa primária em campos separados dos de entrega. O limite controlado de persistência cobre rollback conhecido, commit incerto com e sem dados efetivamente salvos e cancelamento/timeout depois de iniciar o commit; **não simula todas as falhas físicas PostgreSQL nem comprova rollback relacional**.
+
+O mesmo arquivo usa relógio/gates controlados para prazo na seleção, obtenção/download e extração, resposta tardia descartada e liberação de resposta de arquivo após cancelamento. Confere orçamento de banco independente da preparação, ausência de gravação tardia, interrupção após falhar a segunda parte sem repetir lote/extração e preservação de HTTP 401/comandos textuais pelas regressões. Reentrega do mesmo update e novo update com a mesma imagem registram novamente, conforme decisão explícita. Falha inesperada de preparação continua propagada. Limites inválidos falham localmente antes de resolver o banco.
+
+`InvoiceStreamingTests` confere consumo limitado e descarte de streams de imagem/resposta quando `Content-Length` está ausente ou declara tamanho menor, e tradução segura de falha de leitura. `InvoiceProcessingResponseFormatterTests` injeta dados acessórios inválidos para preservar todos os itens confirmados/rejeições/totais, ou uma confirmação essencial/estado incerto quando o complemento não pode ser apresentado. Nenhum desses testes usa espera real de 60 segundos, serviço externo ou PostgreSQL.
 
 ## Projetos e escopo atual
 
