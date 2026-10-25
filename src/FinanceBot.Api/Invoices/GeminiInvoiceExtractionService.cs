@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using FinanceBot.Api.Ai;
 using FinanceBot.Domain.Models;
@@ -78,27 +79,42 @@ public sealed class GeminiInvoiceExtractionService(HttpClient httpClient, IOptio
         var parsed = new List<InvoiceExtractionItem>();
         foreach (JsonElement item in items.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.Object) throw new InvoiceProcessingException("extraction", "invalid_item");
-            string? original = OptionalString(item, "originalDescription");
-            string? interpreted = OptionalString(item, "interpretedDescription");
-            decimal? total = OptionalDecimal(item, "lineTotal");
-            if (!item.TryGetProperty("interpretationUncertain", out var uncertain) || uncertain.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
-                || !item.TryGetProperty("issues", out var itemIssues) || itemIssues.ValueKind != JsonValueKind.Array)
-                throw new InvoiceProcessingException("extraction", "invalid_item");
-            var problems = new List<InvoiceItemIssue>();
-            foreach (JsonElement issue in itemIssues.EnumerateArray())
+            if (item.ValueKind != JsonValueKind.Object)
             {
-                if (issue.ValueKind != JsonValueKind.String || !Enum.TryParse(issue.GetString(), out InvoiceItemIssue problem) || !Enum.IsDefined(problem))
-                    throw new InvoiceProcessingException("extraction", "invalid_item");
-                problems.Add(problem);
+                parsed.Add(new(null, null, null, true, null, [InvoiceItemIssue.InvalidFields]));
+                continue;
             }
+            var problems = new List<InvoiceItemIssue>();
+            string? original = OptionalString(item, "originalDescription", problems);
+            string? interpreted = OptionalString(item, "interpretedDescription", problems);
+            decimal? total = null;
+            if (item.TryGetProperty("lineTotal", out var amount) && amount.ValueKind != JsonValueKind.Null)
+            {
+                if (TryGetExactDecimal(amount, out decimal value, out bool fractionalCent)) total = value;
+                else problems.Add(fractionalCent ? InvoiceItemIssue.FractionalCent : InvoiceItemIssue.InvalidLineTotal);
+            }
+            bool interpretationUncertain = true;
+            if (item.TryGetProperty("interpretationUncertain", out var uncertain) && uncertain.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                interpretationUncertain = uncertain.GetBoolean();
+            else problems.Add(InvoiceItemIssue.InvalidFields);
+            if (item.TryGetProperty("issues", out var itemIssues) && itemIssues.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement issue in itemIssues.EnumerateArray())
+                {
+                    if (issue.ValueKind == JsonValueKind.String && Enum.TryParse(issue.GetString(), out InvoiceItemIssue problem)
+                        && Enum.IsDefined(problem) && Enum.GetName(problem) == issue.GetString())
+                        problems.Add(problem);
+                    else problems.Add(InvoiceItemIssue.InvalidFields);
+                }
+            }
+            else problems.Add(InvoiceItemIssue.InvalidFields);
             int? position = null;
             if (item.TryGetProperty("position", out var positionElement) && positionElement.ValueKind != JsonValueKind.Null)
             {
-                if (!positionElement.TryGetInt32(out int n) || n <= 0) throw new InvoiceProcessingException("extraction", "invalid_item");
-                position = n;
+                if (positionElement.ValueKind == JsonValueKind.Number && positionElement.TryGetInt32(out int n) && n > 0) position = n;
+                else problems.Add(InvoiceItemIssue.InvalidFields);
             }
-            parsed.Add(new(position, original, interpreted, uncertain.GetBoolean(), total, problems));
+            parsed.Add(new(position, original, interpreted, interpretationUncertain, total, problems.Distinct().ToArray()));
         }
         var globalIssues = new List<string>();
         foreach (JsonElement issue in issues.EnumerateArray())
@@ -106,22 +122,55 @@ public sealed class GeminiInvoiceExtractionService(HttpClient httpClient, IOptio
             if (issue.ValueKind != JsonValueKind.String) throw new InvoiceProcessingException("extraction", "invalid_root");
             globalIssues.Add(issue.GetString()!);
         }
-        return new(parsed, OptionalDecimal(root, "invoiceTotal"), globalIssues);
+        // The total is only a comparison base. A bad total must not reject readable products.
+        decimal? invoiceTotal = root.TryGetProperty("invoiceTotal", out var invoiceAmount)
+            && TryGetExactDecimal(invoiceAmount, out decimal invoiceValue, out _) ? invoiceValue : null;
+        return new(parsed, invoiceTotal, globalIssues);
     }
 
-    private static string? OptionalString(JsonElement item, string name)
+    private static string? OptionalString(JsonElement item, string name, List<InvoiceItemIssue> problems)
     {
         if (!item.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) return null;
-        if (value.ValueKind != JsonValueKind.String) throw new InvoiceProcessingException("extraction", "invalid_item");
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            problems.Add(InvoiceItemIssue.InvalidFields);
+            return null;
+        }
         return value.GetString();
     }
 
-    private static decimal? OptionalDecimal(JsonElement item, string name)
+    private static bool TryGetExactDecimal(JsonElement value, out decimal amount, out bool fractionalCent)
     {
-        if (!item.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) return null;
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDecimal(out decimal amount))
-            throw new InvoiceProcessingException("extraction", "invalid_amount");
-        return amount;
+        amount = default;
+        fractionalCent = false;
+        if (value.ValueKind != JsonValueKind.Number || !TryNormalizeNumber(value.GetRawText(), out var source)) return false;
+        fractionalCent = source.Scale > 2;
+        // TryGetDecimal can silently round JSON with more than 29 significant digits.
+        // Compare exact normalized digits too, so such rounding never manufactures cents.
+        return value.TryGetDecimal(out amount)
+            && TryNormalizeNumber(amount.ToString("G29", CultureInfo.InvariantCulture), out var converted) && source == converted;
+    }
+
+    private static bool TryNormalizeNumber(string text, out (string Digits, long Scale, bool Negative) number)
+    {
+        number = default;
+        bool negative = text.StartsWith('-');
+        if (negative) text = text[1..];
+        int exponentIndex = text.IndexOfAny(['e', 'E']);
+        int exponent = 0;
+        if (exponentIndex >= 0)
+        {
+            if (!int.TryParse(text.AsSpan(exponentIndex + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent)) return false;
+            text = text[..exponentIndex];
+        }
+        int point = text.IndexOf('.');
+        int fractionLength = point < 0 ? 0 : text.Length - point - 1;
+        string digits = text.Replace(".", "", StringComparison.Ordinal).TrimStart('0');
+        if (digits.Length == 0) { number = ("0", 0, false); return true; }
+        int beforeTrim = digits.Length;
+        digits = digits.TrimEnd('0');
+        number = (digits, (long)fractionLength - exponent - (beforeTrim - digits.Length), negative);
+        return true;
     }
 
     private static readonly object Schema = new

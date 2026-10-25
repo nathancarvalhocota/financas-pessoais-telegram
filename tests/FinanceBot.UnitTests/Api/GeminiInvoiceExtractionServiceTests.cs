@@ -96,6 +96,34 @@ public sealed class GeminiInvoiceExtractionServiceTests
         Assert.All(parts, p => { Assert.InRange(p.Length, 1, 4096); Assert.False(char.IsHighSurrogate(p[^1])); Assert.False(char.IsLowSurrogate(p[0])); });
     }
 
+    [Theory]
+    [InlineData("12.3400")]
+    [InlineData("1.234e1")]
+    [InlineData("1234e-2")]
+    public void JsonMoneyPreservesExactValuesAcrossLegalNumberFormats(string amount)
+    {
+        string json = $$"""{"items":[{"originalDescription":"Produto","interpretationUncertain":false,"lineTotal":{{amount}},"issues":[]}],"invoiceTotal":{{amount}},"issues":[]}""";
+        InvoiceExtractionResult result = GeminiInvoiceExtractionService.ParseExtraction(json, 300);
+        Assert.Equal(12.34m, Assert.Single(result.Items).LineTotal);
+        Assert.Equal(12.34m, result.InvoiceTotal);
+        Assert.Empty(result.Items[0].Issues);
+    }
+
+    [Theory]
+    [InlineData("1.00000000000000000000000000001", InvoiceItemIssue.FractionalCent)]
+    [InlineData("1e-1000", InvoiceItemIssue.FractionalCent)]
+    [InlineData("12345678901234567890123456789.01", InvoiceItemIssue.InvalidLineTotal)]
+    [InlineData("1e1000", InvoiceItemIssue.InvalidLineTotal)]
+    [InlineData("\"12.34\"", InvoiceItemIssue.InvalidLineTotal)]
+    public void JsonMoneyNeverTurnsRoundedOrMalformedValuesIntoValidItems(string amount, InvoiceItemIssue issue)
+    {
+        string json = $$"""{"items":[{"originalDescription":"Produto","interpretationUncertain":false,"lineTotal":{{amount}},"issues":[]}],"invoiceTotal":{{amount}},"issues":[]}""";
+        InvoiceExtractionResult result = GeminiInvoiceExtractionService.ParseExtraction(json, 300);
+        Assert.Null(Assert.Single(result.Items).LineTotal);
+        Assert.Contains(issue, result.Items[0].Issues);
+        Assert.Null(result.InvoiceTotal);
+    }
+
     [Fact]
     public async Task RegisteredInvoiceHttpClientsNeverLogTokensImagesBodiesOrDescriptionsEvenAtTrace()
     {

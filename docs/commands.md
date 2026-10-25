@@ -4,13 +4,17 @@ Os comandos abaixo são processados pela API. As categorias aceitas são `educac
 
 O parsing dos quatro comandos financeiros limita cada execução de expressão regular a um segundo. Se esse limite for atingido, o comando retorna a orientação de sintaxe já existente, sem acessar os repositórios.
 
-## Foto de nota — primeira fatia (#22)
+## Foto de nota — registro e conferência (#22–#23)
 
 Envie uma foto JPEG/PNG da nota e escreva somente a categoria na legenda, por exemplo `Mercado`. Sem legenda válida, o bot informa as categorias sem baixar a imagem nem chamar Gemini. A maior resolução disponível é usada uma única vez. PDFs, documentos e união de álbuns não são suportados. O processamento aguarda dentro do webhook; cada envio é independente.
 
-Uma nota inteiramente legível gera uma despesa por linha com total explícito positivo em centavos, categoria da legenda e data original da mensagem. Não há confirmação prévia, multiplicação de quantidade por preço, deduplicação de linhas nem registro do total geral como produto. A descrição legível interpretada é usada quando segura; em dúvida na expansão, mantém-se o original legível. O relatório mostra modelo, categoria, IDs confirmados, descrições e valores, com o original quando diferente. Relatórios longos são divididos em partes ordenadas de até 4096 caracteres.
+Cada linha elegível gera uma despesa com total explícito positivo em centavos, categoria da legenda e data original da mensagem. Não há confirmação prévia, multiplicação de quantidade por preço, deduplicação de linhas nem registro do total geral como produto. A descrição legível interpretada é usada quando segura; em dúvida na expansão, mantém-se o original legível. O relatório mostra modelo, categoria, IDs confirmados, descrições e valores, com o original quando diferente. Relatórios longos são divididos em partes ordenadas de até 4096 caracteres, em texto simples, preservando pares Unicode e todos os itens.
 
-Esta fatia intermediária rejeita integralmente extrações problemáticas, incluindo valor incerto/ausente, frações extras de centavo ou descrição acima de 255 caracteres. Aproveitamento parcial e conferência de totais (#23), alertas por lote (#24) e tratamento operacional final (#25) ainda integram a entrega completa; não liberar em produção antes dela. `/model` seleciona o mesmo modelo global já usado por `/ai` e uma troca não afeta foto em andamento.
+Dentro de uma extração utilizável, cada item problemático é rejeitado individualmente, incluindo nome original ilegível, total ausente/incerto, zero/negativo, campos inválidos, fração adicional de centavo ou descrição escolhida acima de 255 caracteres. Os demais são registrados juntos; um lote sem elegíveis não grava. O relatório preserva os motivos de cada rejeição e os problemas globais/linhas não recuperadas. JSON malformado, raiz inutilizável ou resposta truncada impedem toda gravação, sem reparo nem segunda chamada.
+
+A conferência apresenta o total geral confiável da nota, a soma elegível extraída, o total registrado confirmado e as diferenças **nota − elegível** e **elegível − registrado**, com sinal e centavos exatos. Uma diferença de um centavo é divergência; resíduos binários do armazenamento `double` são normalizados por despesa antes da soma. Total geral ausente ou inválido torna a conferência impossível, sem impedir itens válidos. A divergência não ajusta valores nem indica sua causa; totais iguais não apagam rejeições nem provam leitura completa.
+
+Alertas por lote (#24) e tratamento operacional final (#25) ainda integram a entrega completa; não liberar em produção antes dela. `/model` seleciona o mesmo modelo global já usado por `/ai` e uma troca não afeta foto em andamento.
 
 Falha anterior à gravação ou rollback comprovado informa que nada foi salvo. Resultado incerto do commit não confirma IDs nem total zero. Confira `/listar` antes de reenviar, sobretudo se não recebeu todas as partes. Corrija manualmente com `/compra` e `/deletar <ID>`; reenviar a nota inteira pode duplicar registros. Não há retry automático, fallback ou histórico de importações.
 

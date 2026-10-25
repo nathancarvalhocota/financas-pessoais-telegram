@@ -24,6 +24,11 @@ public sealed class RegisterExpenseInvoiceHandler(
             return new(InvoiceRegistrationState.NotSaved, null, null, [], [], "category", "invalid_category");
         string? model = null;
         string stage = "selection";
+        var eligible = new List<InvoiceEligibleItem>();
+        var rejected = new List<InvoiceRejectedItem>();
+        var issues = new List<string>();
+        decimal? invoiceTotal = null;
+        decimal? eligibleTotal = null;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(options.Value.PreparationTimeoutSeconds), timeProvider);
         using var preparation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
@@ -41,51 +46,128 @@ public sealed class RegisterExpenseInvoiceHandler(
             InvoiceExtractionResult extracted = await extraction.ExtractAsync(model, image, preparation.Token);
             preparation.Token.ThrowIfCancellationRequested();
             stage = "validation";
-            if (extracted.Items.Count == 0 || extracted.Items.Count > options.Value.MaximumItems || extracted.Issues.Count > 0)
-                return new(InvoiceRegistrationState.NotSaved, category, model, [], ["A extração está incompleta ou excede os limites. Nenhuma despesa foi salva."], stage, "invalid_extraction");
+            if (extracted.Items.Count > options.Value.MaximumItems)
+                throw new InvoiceProcessingException(stage, "item_limit");
+            issues.AddRange(extracted.Issues);
+            invoiceTotal = extracted.InvoiceTotal is > 0 && decimal.Round(extracted.InvoiceTotal.Value, 2) == extracted.InvoiceTotal
+                ? extracted.InvoiceTotal : null;
+            if (invoiceTotal is null)
+                issues.Add("Total geral ausente ou inválido; não foi possível conferir a nota com os itens elegíveis.");
 
             var batch = new List<Expense>();
-            var originals = new List<string>();
+            int sequence = 0;
             foreach (InvoiceExtractionItem item in extracted.Items)
             {
                 preparation.Token.ThrowIfCancellationRequested();
+                sequence++;
                 string? description = !item.InterpretationUncertain && !string.IsNullOrWhiteSpace(item.InterpretedDescription)
                     ? item.InterpretedDescription.Trim() : item.OriginalDescription?.Trim();
-                if (string.IsNullOrWhiteSpace(item.OriginalDescription) || string.IsNullOrWhiteSpace(description) || description.Length > 255
-                    || item.Issues.Count > 0 || item.LineTotal is not > 0 || decimal.Round(item.LineTotal.Value, 2) != item.LineTotal.Value
-                    || !CanRepresentAmount(item.LineTotal.Value))
-                    return new(InvoiceRegistrationState.NotSaved, category, model, [], ["Há item sem descrição ou total explícito confiável, com valor inválido ou descrição acima de 255 caracteres. Nenhuma despesa foi salva nesta etapa."], stage, "invalid_item");
-                ExpenseCreationResult created = Expense.Create((double)item.LineTotal.Value, description, category, messageDateUtc.UtcDateTime);
+                IReadOnlyList<InvoiceRejectionReason> reasons = ValidateItem(item, description);
+                string? original = item.Issues.Contains(InvoiceItemIssue.OriginalUnreadable) ? null : item.OriginalDescription?.Trim();
+                if (string.IsNullOrWhiteSpace(original)) original = null;
+                if (reasons.Count > 0)
+                {
+                    rejected.Add(new(sequence, item.Position, original, reasons));
+                    continue;
+                }
+                ExpenseCreationResult created = Expense.Create((double)item.LineTotal!.Value, description!, category, messageDateUtc.UtcDateTime);
                 if (created is not ExpenseCreationResult.Success success)
-                    return new(InvoiceRegistrationState.NotSaved, category, model, [], ["Item recusado pelas regras de despesa."], stage, "invalid_item");
+                {
+                    rejected.Add(new(sequence, item.Position, original, [InvoiceRejectionReason.DomainRejected]));
+                    continue;
+                }
                 batch.Add(success.Expense);
-                originals.Add(item.OriginalDescription.Trim());
+                eligible.Add(new(sequence, item.Position, description!, original!, item.LineTotal.Value));
             }
+            if (!TrySum(eligible.Select(item => item.Amount), out decimal total))
+            {
+                issues.Add("A soma elegível excede a precisão monetária suportada. Nenhuma despesa foi salva.");
+                return Result(InvoiceRegistrationState.NotSaved, failureStage: stage, reason: "total_limit");
+            }
+            eligibleTotal = total;
             preparation.Token.ThrowIfCancellationRequested();
+            if (batch.Count == 0) return Result(InvoiceRegistrationState.NotSaved);
             // Persistence gets its full own budget, never the nearly-expired preparation token.
             using var persistenceDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(options.Value.PersistenceTimeoutSeconds), timeProvider);
             using var persistence = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, persistenceDeadline.Token);
             stage = "persistence";
             ExpenseBatchResult saved = await expenses.AddBatchAsync(batch, persistence.Token);
-            return saved switch
+            if (saved is ExpenseBatchResult.Confirmed confirmed)
             {
-                ExpenseBatchResult.Confirmed confirmed => new(InvoiceRegistrationState.Confirmed, category, model,
-                    confirmed.Expenses.Select((expense, index) => new InvoiceRegisteredExpense(expense.Id, expense.Description, originals[index], decimal.Round((decimal)expense.Amount, 2))).ToArray(), []),
-                ExpenseBatchResult.NotSaved => new(InvoiceRegistrationState.NotSaved, category, model, [], [], stage, "not_saved"),
-                _ => new(InvoiceRegistrationState.Unknown, category, model, [], [], stage, "commit_unknown")
-            };
+                var registered = confirmed.Expenses.Select((expense, index) => new InvoiceRegisteredExpense(
+                    expense.Id, expense.Description, eligible[index].OriginalDescription, decimal.Round((decimal)expense.Amount, 2))).ToArray();
+                decimal? registeredTotal = TrySum(registered.Select(item => item.Amount), out decimal sum) ? sum : null;
+                if (registeredTotal is null) issues.Add("Despesas confirmadas, mas a soma registrada excede a precisão suportada.");
+                InvoiceRegistrationState state = rejected.Count > 0 || extracted.Issues.Count > 0
+                    ? InvoiceRegistrationState.PartiallyConfirmed : InvoiceRegistrationState.Confirmed;
+                return Result(state, registered, registeredTotal: registeredTotal);
+            }
+            return saved is ExpenseBatchResult.NotSaved
+                ? Result(InvoiceRegistrationState.NotSaved, failureStage: stage, reason: "not_saved")
+                : Result(InvoiceRegistrationState.Unknown, failureStage: stage, reason: "commit_unknown", registeredTotal: null);
         }
         catch (InvoiceProcessingException exception)
         {
-            return new(InvoiceRegistrationState.NotSaved, category, model, [], [], exception.Stage, exception.Reason, exception.StatusCode);
+            return Result(InvoiceRegistrationState.NotSaved, failureStage: exception.Stage, reason: exception.Reason, statusCode: exception.StatusCode);
         }
         catch (Exception exception) when (exception is HttpRequestException or JsonException or OperationCanceledException or DbException)
         {
             // Once persistence has started, cancellation or transport alone cannot prove rollback.
-            return new(stage == "persistence" ? InvoiceRegistrationState.Unknown : InvoiceRegistrationState.NotSaved,
-                category, model, [], [], stage, exception is OperationCanceledException ? "cancelled" : "operation_failed",
-                exception is HttpRequestException http ? (int?)http.StatusCode : null);
+            return Result(stage == "persistence" ? InvoiceRegistrationState.Unknown : InvoiceRegistrationState.NotSaved,
+                failureStage: stage, reason: exception is OperationCanceledException ? "cancelled" : "operation_failed",
+                statusCode: exception is HttpRequestException http ? (int?)http.StatusCode : null,
+                registeredTotal: stage == "persistence" ? null : 0);
         }
+
+        RegisterExpenseInvoiceResult Result(InvoiceRegistrationState state, IReadOnlyList<InvoiceRegisteredExpense>? registered = null,
+            string? failureStage = null, string? reason = null, int? statusCode = null, decimal? registeredTotal = 0)
+        {
+            decimal? invoiceDifference = invoiceTotal - eligibleTotal;
+            decimal? registrationDifference = eligibleTotal - registeredTotal;
+            InvoiceReconciliationState reconciliation = invoiceDifference is null || registrationDifference is null
+                ? InvoiceReconciliationState.Unavailable
+                : invoiceDifference == 0 && registrationDifference == 0 ? InvoiceReconciliationState.Consistent : InvoiceReconciliationState.Divergent;
+            return new(state, category, model, registered ?? [], issues.ToArray(), failureStage, reason, statusCode)
+            {
+                EligibleItems = eligible.ToArray(), RejectedItems = rejected.ToArray(),
+                Reconciliation = new(reconciliation, invoiceTotal, eligibleTotal, registeredTotal, invoiceDifference, registrationDifference)
+            };
+        }
+    }
+
+    private static IReadOnlyList<InvoiceRejectionReason> ValidateItem(InvoiceExtractionItem item, string? description)
+    {
+        var reasons = new List<InvoiceRejectionReason>();
+        foreach (InvoiceItemIssue issue in item.Issues)
+            reasons.Add(issue switch
+            {
+                InvoiceItemIssue.OriginalUnreadable => InvoiceRejectionReason.OriginalUnreadable,
+                InvoiceItemIssue.LineTotalUnreadable => InvoiceRejectionReason.MissingLineTotal,
+                InvoiceItemIssue.LineTotalUncertain => InvoiceRejectionReason.UncertainLineTotal,
+                InvoiceItemIssue.InvalidLineTotal => InvoiceRejectionReason.InvalidLineTotal,
+                InvoiceItemIssue.FractionalCent => InvoiceRejectionReason.FractionalCent,
+                _ => InvoiceRejectionReason.InvalidFields
+            });
+        if (string.IsNullOrWhiteSpace(item.OriginalDescription) || string.IsNullOrWhiteSpace(description))
+            reasons.Add(InvoiceRejectionReason.OriginalUnreadable);
+        if (description?.Length > 255) reasons.Add(InvoiceRejectionReason.DescriptionTooLong);
+        if (item.LineTotal is null)
+        {
+            if (!reasons.Any(reason => reason is InvoiceRejectionReason.MissingLineTotal or InvoiceRejectionReason.UncertainLineTotal
+                or InvoiceRejectionReason.InvalidLineTotal or InvoiceRejectionReason.FractionalCent))
+                reasons.Add(InvoiceRejectionReason.MissingLineTotal);
+        }
+        else if (item.LineTotal <= 0) reasons.Add(InvoiceRejectionReason.NonPositiveLineTotal);
+        else if (decimal.Round(item.LineTotal.Value, 2) != item.LineTotal) reasons.Add(InvoiceRejectionReason.FractionalCent);
+        else if (!CanRepresentAmount(item.LineTotal.Value)) reasons.Add(InvoiceRejectionReason.AmountNotRepresentable);
+        return reasons.Distinct().ToArray();
+    }
+
+    private static bool TrySum(IEnumerable<decimal> amounts, out decimal total)
+    {
+        total = 0;
+        try { foreach (decimal amount in amounts) total += amount; return true; }
+        catch (OverflowException) { return false; }
     }
 
     private static bool CanRepresentAmount(decimal amount)

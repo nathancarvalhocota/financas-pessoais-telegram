@@ -12,7 +12,9 @@ public enum InvoiceItemIssue
     OriginalUnreadable,
     LineTotalUnreadable,
     LineTotalUncertain,
-    InvalidFields
+    InvalidFields,
+    InvalidLineTotal,
+    FractionalCent
 }
 
 public sealed record InvoiceExtractionItem(

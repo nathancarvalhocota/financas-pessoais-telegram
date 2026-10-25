@@ -117,7 +117,7 @@ public sealed partial class TelegramWebhookEndpointTests
     [InlineData("negative")]
     [InlineData("long")]
     [InlineData("uncertain")]
-    public async Task Photo_ProblematicExtraction_IsRejectedAsWholeInFirstSlice(string kind)
+    public async Task Photo_ProblematicItemIsRejected_WhileTheValidItemIsRegistered(string kind)
     {
         var item = new InvoiceExtractionItem(2, "Produto", null, false, 10m, []);
         item = kind switch
@@ -132,9 +132,14 @@ public sealed partial class TelegramWebhookEndpointTests
         using HttpClient client = factory.CreateClient();
         using var response = await client.PostAsJsonAsync("/telegram/webhook", InvoiceUpdate("Mercado"));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("Nenhuma despesa foi salva", Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text);
+        string report = Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text;
+        Assert.Contains("Despesas registradas parcialmente", report);
+        Assert.Contains("Itens rejeitados (não registrados)", report);
+        Assert.Contains("Item 2", report);
         using var scope = factory.Services.CreateScope();
-        Assert.Empty(scope.ServiceProvider.GetRequiredService<FinanceBotDbContext>().Expenses);
+        Expense saved = Assert.Single(scope.ServiceProvider.GetRequiredService<FinanceBotDbContext>().Expenses);
+        Assert.Equal("ARROZ", saved.Description);
+        Assert.Equal(10, saved.Amount);
     }
 
     [Theory]

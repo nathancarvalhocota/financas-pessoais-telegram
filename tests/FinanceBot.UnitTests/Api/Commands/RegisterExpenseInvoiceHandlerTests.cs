@@ -1,5 +1,6 @@
 using System.Net;
 using FinanceBot.Api.Commands.Handlers;
+using FinanceBot.Api.Commands.Formatting;
 using FinanceBot.Api.Commands.Results;
 using FinanceBot.Api.Configuration;
 using FinanceBot.Api.Invoices;
@@ -45,6 +46,16 @@ public sealed class RegisterExpenseInvoiceHandlerTests
         Assert.Equal(unknown ? InvoiceRegistrationState.Unknown : InvoiceRegistrationState.NotSaved, result.State);
         Assert.Empty(result.Expenses);
         Assert.Equal(1, repository.Calls);
+        Assert.Single(result.EligibleItems);
+        Assert.Empty(result.RejectedItems); // A database outcome is not a rejected product.
+        Assert.Equal(1m, result.Reconciliation.EligibleTotal);
+        Assert.Equal(unknown ? (decimal?)null : 0m, result.Reconciliation.RegisteredTotal);
+        Assert.Equal(unknown ? (decimal?)null : 1m, result.Reconciliation.EligibleMinusRegistered);
+        string report = string.Concat(InvoiceProcessingResponseFormatter.Format(result));
+        Assert.Contains("Itens elegíveis extraídos (não confirmados como registrados)", report);
+        Assert.Contains(unknown ? "Total registrado confirmado: desconhecido" : "Total registrado confirmado: R$ 0,00", report);
+        Assert.DoesNotContain("ID ", report);
+        if (unknown) Assert.DoesNotContain("Total registrado confirmado: R$ 0,00", report);
     }
 
     [Fact]
@@ -55,6 +66,74 @@ public sealed class RegisterExpenseInvoiceHandlerTests
         RegisterExpenseInvoiceResult result = await Handler(repository, extractor, new InvoiceClock()).HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, CancellationToken.None);
         Assert.Equal(InvoiceRegistrationState.NotSaved, result.State);
         Assert.Equal(0, repository.Calls);
+        Assert.Contains(InvoiceRejectionReason.AmountNotRepresentable, Assert.Single(result.RejectedItems).Reasons);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReconciliationNormalizesEachSavedDoubleButPreservesARealCent(bool differentCent)
+    {
+        double savedAmount = differentCent ? 0.31 : 0.1 + 0.2;
+        Expense saved = ((ExpenseCreationResult.Success)Expense.Create(savedAmount, "Produto", FinanceBot.Domain.Categories.Category.Mercado, DateTime.UtcNow)).Expense;
+        var repository = new BatchRepository { Result = new ExpenseBatchResult.Confirmed([saved]) };
+        var extractor = new Extractor { Result = new([new(1, "Produto", null, false, 0.30m, [])], 0.30m, []) };
+
+        RegisterExpenseInvoiceResult result = await Handler(repository, extractor, new InvoiceClock()).HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, CancellationToken.None);
+
+        Assert.Equal(InvoiceRegistrationState.Confirmed, result.State);
+        Assert.Equal(differentCent ? InvoiceReconciliationState.Divergent : InvoiceReconciliationState.Consistent, result.Reconciliation.State);
+        Assert.Equal(differentCent ? 0.31m : 0.30m, result.Reconciliation.RegisteredTotal);
+        Assert.Equal(differentCent ? -0.01m : 0m, result.Reconciliation.EligibleMinusRegistered);
+        Assert.Equal(0m, result.Reconciliation.InvoiceMinusEligible);
+    }
+
+    [Fact]
+    public async Task SumOverflowDoesNotWriteAnyEligibleItem()
+    {
+        const decimal amount = 40000000000000000000000000000m;
+        var repository = new BatchRepository();
+        var extractor = new Extractor { Result = new([
+            new(1, "A", null, false, amount, []), new(2, "B", null, false, amount, [])], null, []) };
+
+        RegisterExpenseInvoiceResult result = await Handler(repository, extractor, new InvoiceClock()).HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, CancellationToken.None);
+
+        Assert.Equal(InvoiceRegistrationState.NotSaved, result.State);
+        Assert.Equal("total_limit", result.FailureReason);
+        Assert.Equal(0, repository.Calls);
+        Assert.Equal(2, result.EligibleItems.Count);
+        Assert.Empty(result.RejectedItems);
+        Assert.Null(result.Reconciliation.EligibleTotal);
+        Assert.Equal(0m, result.Reconciliation.RegisteredTotal);
+    }
+
+    [Fact]
+    public async Task EmptyExtractionDoesNotSaveAndHasKnownZeroTotals()
+    {
+        var repository = new BatchRepository();
+        var extractor = new Extractor { Result = new([], null, ["Nenhuma linha recuperada."]) };
+        RegisterExpenseInvoiceResult result = await Handler(repository, extractor, new InvoiceClock()).HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.Equal(0, repository.Calls);
+        Assert.Equal(InvoiceRegistrationState.NotSaved, result.State);
+        Assert.Equal(0m, result.Reconciliation.EligibleTotal);
+        Assert.Equal(0m, result.Reconciliation.RegisteredTotal);
+        Assert.Contains("Nenhuma linha recuperada.", result.Issues);
+    }
+
+    [Fact]
+    public async Task PartialStateAndWarningsRemainIndependentFromEqualTotals()
+    {
+        var repository = new BatchRepository();
+        var extractor = new Extractor { Result = new([
+            new(1, "Produto", "Expansão incerta", true, 1m, []),
+            new(2, "Ilegível", null, false, null, [])], 1m, ["Linha não recuperada."]) };
+        RegisterExpenseInvoiceResult result = await Handler(repository, extractor, new InvoiceClock()).HandleAsync("Mercado", Photos, DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.Equal(InvoiceRegistrationState.PartiallyConfirmed, result.State);
+        Assert.Equal(InvoiceReconciliationState.Consistent, result.Reconciliation.State);
+        Assert.Single(result.RejectedItems);
+        Assert.Equal("Produto", Assert.Single(result.Expenses).Description);
+        Assert.Contains("Linha não recuperada.", result.Issues);
+        Assert.Equal(1, repository.Calls);
     }
 
     private static readonly InvoicePhoto[] Photos = [new("photo", 100, 100, null)];
@@ -64,10 +143,11 @@ public sealed class RegisterExpenseInvoiceHandlerTests
     private sealed class Extractor(Action? action = null) : IInvoiceExtractionService
     {
         public decimal Amount { get; init; } = 1m;
+        public InvoiceExtractionResult? Result { get; init; }
         public Task<InvoiceExtractionResult> ExtractAsync(string model, InvoiceImage image, CancellationToken cancellationToken)
         {
             action?.Invoke();
-            return Task.FromResult(new InvoiceExtractionResult([new(1, "Produto", null, false, Amount, [])], null, []));
+            return Task.FromResult(Result ?? new InvoiceExtractionResult([new(1, "Produto", null, false, Amount, [])], null, []));
         }
     }
     private sealed class Models : IModelSelectionRepository
