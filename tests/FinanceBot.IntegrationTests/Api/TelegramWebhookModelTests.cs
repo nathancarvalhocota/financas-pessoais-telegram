@@ -109,7 +109,12 @@ public sealed partial class TelegramWebhookEndpointTests
         using var factory = new FinanceBotApiFactory(998877);
         using HttpClient client = factory.CreateClient();
         using var help = await SendModelAsync(client, "/info");
-        Assert.Contains("/model [<modelo>]", Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text);
+        string info = Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text;
+        Assert.Contains("/model [<modelo>]", info);
+        foreach (string model in ModelCatalog.Models) Assert.Contains(model, info);
+        Assert.Contains("categoria na legenda", info);
+        Assert.Contains("gravação incerta", info);
+        Assert.Contains("/listar", info);
         using var invalid = await SendModelAsync(client, "/model MODEL_ARGUMENT_PRIVATE");
         var completed = factory.Logs.Events.Last(log => log.EventId.Name == "TelegramWebhookCompleted");
         Assert.Equal("/model", completed.Properties["Command"]);

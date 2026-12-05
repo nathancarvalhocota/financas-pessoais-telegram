@@ -1,6 +1,6 @@
 # FinanceBot
 
-Vocabulário do registro de despesas pessoais e da importação de notas por foto. Os termos de importação descrevem a funcionalidade em planejamento.
+Vocabulário do registro de despesas pessoais e da importação de notas por foto.
 
 ## Language
 
@@ -29,3 +29,19 @@ _Avoid_: Total registrado como sinônimo.
 **Total registrado**:
 A soma dos valores das despesas efetivamente salvas em uma importação de nota.
 _Avoid_: Total extraído como sinônimo.
+
+**Item elegível**:
+Um item da nota com identificação legível e valor explícito confiável, que atende às regras de registro. Ser elegível não significa que a despesa foi salva.
+
+**Item rejeitado**:
+Um item identificado na extração que não atende às regras de registro, acompanhado dos motivos da rejeição. Não faz parte do total elegível nem das despesas registradas.
+
+**Soma elegível extraída**:
+A soma dos totais das linhas elegíveis, antes da confirmação de gravação. Não inclui itens rejeitados nem transforma o total geral da nota em produto.
+_Avoid_: Total registrado como sinônimo.
+
+**Conferência de totais**:
+A comparação do total geral confiável da nota com a soma elegível extraída, e desta com o total registrado confirmado. Pode ser consistente, divergente ou impossível; igualdade dos totais não comprova leitura completa da nota.
+
+**Registro parcial da nota**:
+Uma importação com despesas confirmadas e rejeições ou problemas de leitura que continuam visíveis para correção. Todos os itens elegíveis são registrados juntos; não significa gravação parcial do lote elegível.

@@ -3,6 +3,10 @@ using FinanceBot.Api.Ai;
 using FinanceBot.Domain.Models;
 using FinanceBot.Api.Commands;
 using FinanceBot.Api.Commands.Parsing;
+using FinanceBot.Api.Commands.Handlers;
+using FinanceBot.Api.Commands.Formatting;
+using FinanceBot.Api.Commands.Results;
+using FinanceBot.Api.Invoices;
 using FinanceBot.Api.Configuration;
 using FinanceBot.Api.Messaging;
 using Microsoft.Extensions.Options;
@@ -26,7 +30,10 @@ public static class TelegramWebhookEndpoint
         HttpRequest request,
         TelegramCommandRouter telegramCommandRouter,
         TelegramMessageSender telegramMessageSender,
+        RegisterExpenseInvoiceHandler invoiceHandler,
         IOptions<TelegramOptions> telegramOptions,
+        IOptions<InvoiceOptions> invoiceOptions,
+        IHostApplicationLifetime lifetime,
         AiWorkQueue aiQueue,
         IModelSelectionRepository models,
         TimeProvider timeProvider,
@@ -57,7 +64,8 @@ public static class TelegramWebhookEndpoint
                 return Results.Ok();
             }
 
-            if (string.IsNullOrWhiteSpace(update.Message.Text))
+            bool needsPhotoGuidance = NeedsPhotoGuidance(update.Message.Document);
+            if (string.IsNullOrWhiteSpace(update.Message.Text) && update.Message.Photo is not { Length: > 0 } && !needsPhotoGuidance)
             {
                 outcome = "ignored";
                 return Results.Ok();
@@ -76,7 +84,83 @@ public static class TelegramWebhookEndpoint
                 return Results.Ok();
             }
 
-            string receivedText = update.Message.Text.Trim();
+            if (needsPhotoGuidance && string.IsNullOrWhiteSpace(update.Message.Text) && update.Message.Photo is not { Length: > 0 })
+            {
+                stage = "sendInvoicePhotoGuidance";
+                TelegramMessageDelivery delivery = await telegramMessageSender.SendInvoicePartAsync(targetChatId,
+                    "Reenvie a nota como FOTO JPEG/PNG, com somente a categoria na legenda (exemplo: Mercado). Nenhuma despesa foi salva.",
+                    cancellationToken);
+                if (!delivery.Accepted)
+                    logger.LogError("Failed to send invoice photo guidance. Stage: {Stage}; exception type: {ExceptionType}; status: {StatusCode}.",
+                        stage, delivery.ExceptionType, delivery.StatusCode);
+                return Results.Ok();
+            }
+
+            DateTimeOffset messageDateUtc = ResolveMessageDateUtc(update.Message, timeProvider);
+            if (update.Message.Photo is { Length: > 0 } representations)
+            {
+                stage = "invoice";
+                RegisterExpenseInvoiceResult invoice = await invoiceHandler.HandleAsync(update.Message.Caption,
+                    representations.Select(photo => new InvoicePhoto(photo.FileId, photo.Width, photo.Height, photo.FileSize)).ToArray(),
+                    messageDateUtc, cancellationToken, lifetime.ApplicationStopping);
+                InvoiceFormattedReport report = InvoiceProcessingResponseFormatter.Prepare(invoice);
+                stage = "sendInvoiceReport";
+                long deliveryStarted = timeProvider.GetTimestamp();
+                using var deliveryDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(invoiceOptions.Value.DeliveryTimeoutSeconds), timeProvider);
+                using var deliveryCancellation = CancellationTokenSource.CreateLinkedTokenSource(deliveryDeadline.Token, lifetime.ApplicationStopping);
+                int acceptedParts = 0;
+                TelegramMessageDelivery? failedDelivery = null;
+                foreach (string part in report.Parts)
+                {
+                    TelegramMessageDelivery delivery;
+                    try
+                    {
+                        delivery = await telegramMessageSender.SendInvoicePartAsync(targetChatId, part, deliveryCancellation.Token)
+                            .WaitAsync(deliveryCancellation.Token);
+                    }
+                    catch (OperationCanceledException exception)
+                    {
+                        delivery = new(false, ExceptionType: exception.GetType().Name);
+                    }
+                    if (!delivery.Accepted)
+                    {
+                        failedDelivery = delivery;
+                        break;
+                    }
+                    acceptedParts++;
+                }
+                bool hasFailure = failedDelivery is not null || invoice.FailureReason is not null
+                    || invoice.FinancialEvaluationUnavailable || report.ExceptionType is not null;
+                bool expectedFailure = invoice.FailureReason is "invalid_category" or "preparation_timeout" or "cancelled" or "application_stopping";
+                LogLevel level = !hasFailure ? LogLevel.Information
+                    : expectedFailure && failedDelivery is null && report.ExceptionType is null ? LogLevel.Warning : LogLevel.Error;
+                InvoiceCancellationSource? deliverySource = failedDelivery?.ExceptionType is nameof(TaskCanceledException) or nameof(OperationCanceledException)
+                    ? lifetime.ApplicationStopping.IsCancellationRequested ? InvoiceCancellationSource.ApplicationStopping
+                        : deliveryDeadline.IsCancellationRequested ? InvoiceCancellationSource.DeliveryTimeout : InvoiceCancellationSource.DependencyCancellation
+                    : null;
+                logger.Log(level,
+                    new EventId(1300, "InvoiceProcessingCompleted"),
+                    "Invoice processing completed. Request: {RequestId}; duration ms: {DurationMs}; stage: {Stage}; registration: {Registration}; delivery: {Delivery}; model: {Model}; failure stage: {FailureStage}; reason: {Reason}; detail: {FailureDetail}; exception type: {ExceptionType}; status: {StatusCode}; delivery exception type: {DeliveryExceptionType}; delivery status: {DeliveryStatusCode}; financial exception type: {FinancialExceptionType}; formatting exception type: {FormattingExceptionType}; accepted parts: {AcceptedParts}; planned parts: {PlannedParts}; cancellation source: {CancellationSource}; request aborted: {RequestAborted}; preparation expired: {PreparationExpired}; persistence expired: {PersistenceExpired}; application stopping: {ApplicationStopping}; delivery cancellation source: {DeliveryCancellationSource}; delivery expired: {DeliveryExpired}; selection ms: {SelectionMs}; get file ms: {GetFileMs}; download ms: {DownloadMs}; extraction ms: {ExtractionMs}; validation ms: {ValidationMs}; persistence ms: {PersistenceMs}; financial evaluation ms: {FinancialEvaluationMs}; delivery ms: {DeliveryMs}.",
+                    request.HttpContext.TraceIdentifier, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                    failedDelivery is not null ? stage : report.ExceptionType is not null ? "formatInvoiceReport"
+                        : invoice.FailureStage ?? (invoice.FinancialEvaluationUnavailable ? "financialEvaluation" : "completed"),
+                    invoice.State, failedDelivery is null ? "http_accepted" : "failed",
+                    ModelCatalog.Contains(invoice.Model ?? string.Empty) ? invoice.Model : null,
+                    invoice.FailureStage, invoice.FailureReason,
+                    InvoiceFailureDiagnostics.Describe(invoice.FailureStage, invoice.FailureReason, invoice.StatusCode),
+                    invoice.FailureExceptionType, invoice.StatusCode,
+                    failedDelivery?.ExceptionType, failedDelivery?.StatusCode,
+                    invoice.FinancialEvaluationExceptionType, report.ExceptionType, acceptedParts, report.Parts.Count,
+                    invoice.CancellationSource, invoice.RequestAborted || cancellationToken.IsCancellationRequested,
+                    invoice.PreparationExpired, invoice.PersistenceExpired, invoice.ApplicationStopping || lifetime.ApplicationStopping.IsCancellationRequested,
+                    deliverySource, deliveryDeadline.IsCancellationRequested,
+                    invoice.Timings.SelectionMs, invoice.Timings.GetFileMs, invoice.Timings.DownloadMs, invoice.Timings.ExtractionMs,
+                    invoice.Timings.ValidationMs, invoice.Timings.PersistenceMs, invoice.Timings.FinancialEvaluationMs,
+                    timeProvider.GetElapsedTime(deliveryStarted).TotalMilliseconds);
+                return Results.Ok();
+            }
+
+            string receivedText = update.Message.Text!.Trim();
             // Unknown command tokens can contain private payloads; only log the supported names.
             recognizedCommand = TelegramCommandParser.Parse(receivedText).Name switch
             {
@@ -91,7 +175,6 @@ public static class TelegramWebhookEndpoint
                 _ => null
             };
             stage = "command";
-            DateTimeOffset messageDateUtc = ResolveMessageDateUtc(update.Message, timeProvider);
 
             if (recognizedCommand == "/ai")
             {
@@ -172,6 +255,20 @@ public static class TelegramWebhookEndpoint
                 stage,
                 exceptionType);
         }
+    }
+
+    private static bool NeedsPhotoGuidance(TelegramDocumentRequest? document)
+    {
+        if (document is null) return false;
+        string? mimeType = document.MimeType?.Split(';', 2)[0].Trim();
+        if (mimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
+            || string.Equals(mimeType, "application/pdf", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.IsNullOrWhiteSpace(mimeType) && !string.Equals(mimeType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return Path.GetExtension(document.FileName?.Trim() ?? string.Empty).ToLowerInvariant() is
+            ".pdf" or ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp" or ".tif" or ".tiff"
+            or ".heic" or ".heif" or ".avif" or ".svg" or ".ico" or ".jfif";
     }
 
     private static DateTimeOffset ResolveMessageDateUtc(TelegramMessageRequest messageRequest, TimeProvider timeProvider)

@@ -605,6 +605,8 @@ public sealed class TelegramCommandRouterTests
         public List<(DateTime StartUtc, DateTime EndExclusiveUtc)> QueriedPeriods { get; } = new();
         private int _nextId = 1;
 
+        public Task<ExpenseBatchResult> AddBatchAsync(IReadOnlyList<Expense> expenses, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task AddAsync(Expense expense, CancellationToken cancellationToken)
         {
             if (expense.Id == 0)

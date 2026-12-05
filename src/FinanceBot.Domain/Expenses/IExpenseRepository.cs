@@ -4,6 +4,9 @@ public interface IExpenseRepository
 {
     Task AddAsync(Expense expense, CancellationToken cancellationToken);
 
+    /// <summary>Persists all expenses atomically. IDs are authoritative only in Confirmed.</summary>
+    Task<ExpenseBatchResult> AddBatchAsync(IReadOnlyList<Expense> expenses, CancellationToken cancellationToken);
+
     /// <summary>Lists expenses where DateUtc &gt;= periodStartUtc and DateUtc &lt; periodEndExclusiveUtc, newest first.</summary>
     Task<IReadOnlyList<Expense>> ListByPeriodAsync(
         DateTime periodStartUtc,

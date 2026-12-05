@@ -24,7 +24,7 @@ public sealed partial class TelegramWebhookEndpointTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(0, provider.Calls);
-        Assert.Equal(AiWorker.FailureMessage, Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text);
+        Assert.Contains("Ai__ApiKey", Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text);
         CapturedLog completed = Assert.Single(factory.Logs.Events, item => item.EventId.Name == "AiQueryCompleted");
         Assert.Contains("Ai__ApiKey", string.Join("\n", factory.Logs.Entries));
         Assert.Equal(LogLevel.Error, completed.Level);
@@ -38,12 +38,16 @@ public sealed partial class TelegramWebhookEndpointTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData(HttpStatusCode.ServiceUnavailable)]
-    public async Task Ai_ProviderHttpFailureLogsStatusWithoutBodyCredentialsOrRetry(HttpStatusCode status)
+    [InlineData(HttpStatusCode.BadRequest, "recusou a solicitação")]
+    [InlineData(HttpStatusCode.Unauthorized, "chave")]
+    [InlineData(HttpStatusCode.Forbidden, "permissões")]
+    [InlineData(HttpStatusCode.NotFound, "/model")]
+    [InlineData(HttpStatusCode.TooManyRequests, "cota")]
+    [InlineData(HttpStatusCode.InternalServerError, "erro interno")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "Google/Gemini está temporariamente indisponível")]
+    [InlineData(HttpStatusCode.GatewayTimeout, "tempo limite")]
+    [InlineData((HttpStatusCode)418, AiWorker.FailureMessage)]
+    public async Task Ai_ProviderHttpFailureLogsStatusWithoutBodyCredentialsOrRetry(HttpStatusCode status, string guidance)
     {
         var provider = new DiagnosticGeminiHandler(status);
         using var factory = DiagnosticFactory(provider, "PRIVATE_DIAGNOSTIC_KEY");
@@ -54,6 +58,10 @@ public sealed partial class TelegramWebhookEndpointTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(1, provider.Calls);
+        string notice = Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text;
+        Assert.Contains(guidance, notice);
+        Assert.Contains("/model", notice);
+        Assert.DoesNotContain("PRIVATE_DIAGNOSTIC", notice);
         CapturedLog completed = Assert.Single(factory.Logs.Events, item => item.EventId.Name == "AiQueryCompleted");
         Assert.Equal(LogLevel.Error, completed.Level);
         Assert.Equal("provider_http_error", completed.Properties["FailureReason"]);
@@ -62,6 +70,27 @@ public sealed partial class TelegramWebhookEndpointTests
         Assert.Equal("HttpRequestException", completed.Properties["ExceptionType"]);
         Assert.Null(completed.Exception);
         Assert.DoesNotContain("PRIVATE_DIAGNOSTIC", string.Join("\n", factory.Logs.Entries));
+    }
+
+    [Fact]
+    public async Task Ai_UnavailableNoticeKeepsTheProviderFailureWhenDeliveryFails()
+    {
+        var provider = new DiagnosticGeminiHandler(HttpStatusCode.ServiceUnavailable);
+        using var factory = DiagnosticFactory(provider, "PRIVATE_DIAGNOSTIC_KEY");
+        factory.RecordingTelegramMessageHandler.FailTransport = true;
+        using HttpClient client = factory.CreateClient();
+        using var response = await SendAiAsync(client, 81003, "/ai PRIVATE_DIAGNOSTIC_QUESTION");
+        await WaitForAiCompleted(factory, 1);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, provider.Calls);
+        Assert.Contains("Google/Gemini está temporariamente indisponível", Assert.Single(factory.RecordingTelegramMessageHandler.SentMessages).Text);
+        CapturedLog completed = Assert.Single(factory.Logs.Events, item => item.EventId.Name == "AiQueryCompleted");
+        Assert.Equal("provider_http_error", completed.Properties["FailureReason"]);
+        Assert.Equal(503, completed.Properties["StatusCode"]);
+        Assert.Contains("temporarily unavailable", Assert.IsType<string>(completed.Properties["FailureDetail"]));
+        Assert.Equal("HttpRequestException", completed.Properties["NoticeExceptionType"]);
+        Assert.DoesNotContain("PRIVATE_DIAGNOSTIC", string.Join('\n', factory.Logs.Entries));
     }
 
     private static FinanceBotApiFactory DiagnosticFactory(DiagnosticGeminiHandler provider, string key) => new(998877)

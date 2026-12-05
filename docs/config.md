@@ -62,6 +62,30 @@ Opções técnicas, sem comandos novos:
 
 Fila cheia não aceita a tentativa e retorna aviso. Reinícios perdem trabalhos, histórico transitório e deduplicação. Não há retomada ou garantia de entrega; o timeout cancela o trabalho e não inicia envio depois do prazo. Um envio já aceito pelo Telegram não pode ser recolhido. O cliente Gemini limita cada requisição e resposta a 1 MiB: exceder o orçamento encerra a tentativa explicitamente, sem truncar ou apresentar amostra como total. Não há retry ou fallback.
 
+## Configuração de fotos de notas (#22–#25)
+
+A extração reutiliza `Ai:ApiKey` / `Ai__ApiKey` e a seleção global persistida de `/model`. Não há segunda chave, seleção por chat, migration ou acesso ao provedor na inicialização. A modalidade gratuita é uma escolha da conta; o código não habilita faturamento nem contorna cota com outro modelo. Antes da liberação da feature completa (#22–#25), é necessário verificar manualmente acesso e compatibilidade de imagem/JSON dos quatro modelos do catálogo e avaliar notas representativas/latência. Isso não foi executado nesta entrega; os testes usam apenas HTTP simulado.
+
+| Chave (prefixo de ambiente `Invoice__`) | Padrão |
+|---|---|
+| `Invoice:PreparationTimeoutSeconds` | 60 segundos para seleção, arquivo, extração e validação (1–3600) |
+| `Invoice:PersistenceTimeoutSeconds` | 30 segundos próprios para o lote (1–3600), independentes da preparação |
+| `Invoice:DeliveryTimeoutSeconds` | 5 segundos para todo o relatório (1–60), independentes da requisição e da preparação |
+| `Invoice:MaximumImageBytes` | 10485760 (10 MiB); máximo configurável 20 MiB |
+| `Invoice:MaximumRequestBytes` | 16777216 (16 MiB); máximo configurável 32 MiB, inclui expansão base64 e JSON |
+| `Invoice:MaximumResponseBytes` | 1048576 (1 MiB); máximo configurável 10 MiB |
+| `Invoice:MaximumItems` | 300 linhas; máximo configurável 3000 |
+
+As opções exigem limites positivos e são validadas localmente antes de resolver o banco/migrations, sem chamadas Gemini. O download recusa tamanho declarado/real excessivo e formatos diferentes de JPEG/PNG antes da inferência. O corpo JSON completo da requisição inline também é limitado; nada é truncado silenciosamente. Imagem e resposta são transitórias em memória, sem Files API ou cópias em disco. Os novos clientes HTTP removem loggers automáticos para proteger URLs com token, chave, imagem e corpos. O orçamento do cliente de consultas `/ai` permanece 1 MiB por requisição/resposta.
+
+Fotos não criam um comando textual novo. A lista de `/setcommands` abaixo continua correspondendo aos oito comandos do router; `/info` explica o envio com legenda, rejeições, conferência, avaliação financeira e a conferência manual após silêncio/commit incerto, com modelos derivados do catálogo. Atualizações do menu do BotFather e qualquer deploy continuam manuais. As quatro fatias usam a mesma configuração e operação de lote, sem histórico, tabela, preferência ou confirmação nova. Não há opção ou estado persistido adicional para alertas: são preparados uma vez depois do commit, e uma falha acessória preserva a confirmação.
+
+`PersistenceTimeoutSeconds` controla o token da operação de lote inteira, independente do prazo da preparação. Ele não amplia o timeout de comando do Npgsql/da conexão, cuja configuração foi preservada; um limite do provedor pode encerrar antes. Timeout ou cancelamento durante commit produz resultado incerto quando não há prova de rollback. Preparação expirada não inicia gravação nem usa resposta tardia. Nenhuma etapa repete chamada, troca modelo ou usa cobrança paga automaticamente.
+
+O relatório de uma foto processada tem seu próprio prazo de entrega, iniciado depois de preparar a apresentação e compartilhado por todas as partes. Ele respeita o encerramento da aplicação, mas não herda o cancelamento da conexão do webhook: uma requisição interrompida ainda permite uma tentativa de aviso, se o processo continuar ativo. O endpoint aguarda esse envio, sem tarefa em background, fila ou retry. Ao vencer o prazo, falhar uma parte ou encerrar a aplicação, não inicia outra parte nem repete o lote. Isso não garante entrega, e um envio já aceito pelo Telegram não pode ser recolhido. O padrão de 60 segundos da preparação foi mantido; não se atribui ao Railway um timeout externo sem evidência adicional.
+
+Os diagnósticos de fotos diferenciam cota (HTTP 429), chave/acesso (401/403), bloqueio, conteúdo vazio, protocolo/JSON inválido, limites, transporte e banco. Chave ausente orienta `Ai__ApiKey`; modelos só são trocados manualmente por `/model`. Uma falha de envio encerra as partes restantes, sem prometer aviso ou repetir despesas. Confira `/listar` antes de reenviar: reentregar o mesmo update ou enviar novamente a mesma imagem pode registrar outro lote.
+
 ## Expor o webhook localmente
 
 O Telegram precisa acessar uma URL pública HTTPS. Mantenha a API em execução e abra outro terminal.
@@ -91,7 +115,7 @@ listar - Consultar despesas
 deletar - Remover uma despesa pelo ID
 limite - Consultar ou definir limite por categoria
 model - Consultar ou trocar o modelo global de IA
-ai - Consultar despesas e comparar ciclos por dias decorridos com IA
+ai - Consultar despesas e comparar ciclos com IA e avisos de falha
 info - Exibir ajuda
 ```
 
@@ -172,7 +196,7 @@ Na primeira ativação da versão que exige o header, siga o roteiro de ativaç�
 | `Telegram__AllowedChatIds__1` | Segundo chat, se necessário; continue os índices para outros |
 | `ConnectionStrings__DefaultConnection` | Conexão PostgreSQL compatível com Npgsql |
 | `Telegram__WebhookSecret` | Secret obrigatório; deve corresponder ao `secret_token` registrado no Telegram |
-| `Ai__ApiKey` | Chave Gemini para `/ai`; guardar como secret, nunca no repositório |
+| `Ai__ApiKey` | Chave Gemini para `/ai` e extração de notas por foto; guardar como secret, nunca no repositório |
 
 Preserve a conexão existente se ela já funciona. Um exemplo de formato Npgsql é `Host=<HOST>;Port=<PORTA>;Database=<BANCO>;Username=<USUARIO>;Password=<SENHA>`. Não substitua automaticamente essa configuração por uma URL de conexão de outro formato.
 
@@ -255,9 +279,21 @@ Para `57P03` durante migrations, as três primeiras falhas registram `DatabaseIn
 
 O HttpClient do Telegram tem os loggers automáticos removidos, inclusive em Trace, pois a URI contém o token. Falhas de envio registram etapa, tipo de exceção e status quando disponível, sem URI, mensagem de exceção, corpo bruto, secret ou texto financeiro. Não habilite logs sensíveis do EF. Uma falha de envio após concluir o comando mantém HTTP 200; consulte os dados antes de reenviar comandos financeiros.
 
+Para fotos, procure `TelegramWebhook[1300]` / `InvoiceProcessingCompleted`. O evento contém `RequestId`, duração monotônica, `Stage`, `Registration` (`Confirmed`, `PartiallyConfirmed`, `NotSaved` ou `Unknown`) e `Delivery` (`http_accepted` ou `failed`). `http_accepted` significa somente retorno HTTP bem-sucedido de todas as partes, sem comprovar que o usuário as recebeu/leu. `AcceptedParts` e `PlannedParts` permitem reconhecer envio interrompido. O endpoint para na primeira falha e mantém HTTP 200 após resultados tratados, sem repetir o lote ou o envio.
+
+O mesmo evento inclui `Model` (somente um identificador do catálogo conhecido) e `FailureDetail`, uma descrição operacional fixa da aplicação. HTTP 503 do Gemini produz `Reason=provider_unavailable` e orientação de aguardar ou escolher outro modelo manualmente com `/model`. Esse status indica possível sobrecarga/indisponibilidade do serviço; sozinho não identifica a causa exata nem comprova incompatibilidade da imagem/modelo. Erros HTTP 400, 404, 500 e 504, cota, permissões, transporte, protocolo e persistência também recebem detalhes seguros por etapa. Não se lê nem registra o corpo de erro para compor esse diagnóstico.
+
+`CancellationSource` diferencia `RequestAborted`, `PreparationTimeout`, `PersistenceTimeout`, `ApplicationStopping` e `DependencyCancellation` quando há sinal suficiente. `RequestAborted`, `PreparationExpired`, `PersistenceExpired` e `ApplicationStopping` preservam os sinais observados; mais de um pode estar ativo. Uma requisição abortada não identifica por si só qual cliente/proxy a interrompeu. `DeliveryCancellationSource` e `DeliveryExpired` ficam separados e identificam também `DeliveryTimeout`. Falha ou cancelamento de entrega nunca altera `Registration` nem substitui o motivo/status primário.
+
+`SelectionMs`, `GetFileMs`, `DownloadMs`, `ExtractionMs`, `ValidationMs`, `PersistenceMs`, `FinancialEvaluationMs` e `DeliveryMs` medem cada etapa com relógio monotônico, inclusive a espera interrompida. Os prazos de preparação e persistência são encerrados ao terminar suas etapas: uma consulta financeira posterior não é classificada como timeout de uma gravação já concluída. Categoria inválida e cancelamentos esperados ficam em Warning quando o relatório é aceito sem falha acessória; falhas do provedor ou da entrega permanecem Error.
+
+`FailureStage`, `Reason`, `ExceptionType` e `StatusCode` preservam a falha primária. `DeliveryExceptionType`/`DeliveryStatusCode` ficam separados, assim como `FinancialExceptionType` e `FormattingExceptionType`: falhar ao enviar o aviso de cota não sobrescreve o HTTP 429 original. Os motivos são controlados, como `quota_exceeded`, `provider_authentication`, `blocked_content`, `empty_content`, `missing_api_key`, `transport_error`, `invalid_json`, `size_limit`, `preparation_timeout`, `cancelled`, `operation_timeout`, `not_saved` e `commit_unknown`. Não se registra imagem, corpo, nome de produto, valor financeiro, chave, URL com token ou mensagem/objeto de exceção. Registro confirmado com erro de entrega continua confirmado; ausência de resposta pede `/listar`, sem promessa de aviso posterior.
+
 Para `/ai`, `accepted` registra somente a aceitação no webhook. No serviço da **API**, procure `FinanceBot.Api.Ai.AiWorker[1200]` ou `AI query processing completed`. O evento `AiQueryCompleted` registra duração desde a aceitação, resultado (`processed`, `failed`, `cancelled` ou `expired`), etapa final (`Stage`), etapa da falha original (`FailureStage`), motivo (`FailureReason`), orientação segura (`FailureDetail`), tipo de exceção e status HTTP quando disponível. Sucesso é Information, falha é Error e cancelamento/expiração é Warning. As etapas da execução são `resolve`, `provider`, `financialTool`, `finalAnswer` e `sendMessage`; expiração na fila usa `queue`. Enviar o aviso muda `Stage` para `failureNotice`, preservando `FailureStage` e a causa original. Se esse envio lançar outra exceção, ela fica separada em `NoticeExceptionType` e `NoticeStatusCode`.
 
 Exemplo de diagnóstico sem chave: `reason: missing_api_key; detail: Gemini API key is not configured. Configure Ai:ApiKey (environment variable Ai__ApiKey).` Configure a variável no serviço da API e aplique as alterações no Railway. Trocar `/model` não corrige ausência de chave.
+
+Os avisos de `/ai` no próprio Telegram distinguem os erros conhecidos do provedor e sugerem troca manual por `/model`. Para HTTP 503, explicam indisponibilidade temporária do Google/Gemini; para HTTP 429, limite/cota; para 401/403, chave/permissões; para 404, modelo/endpoint; para 400/500/504, solicitação recusada, erro interno ou timeout. Chave ausente tem orientação de configuração local, e causas desconhecidas mantêm o aviso genérico. A troca não é automática e não cria nova chamada ao provedor. Todos os avisos continuam sujeitos ao prazo original e à regra de não iniciar outro envio quando o envio falha.
 
 | `FailureReason` | Diagnóstico |
 |---|---|

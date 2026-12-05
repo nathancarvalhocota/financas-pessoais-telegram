@@ -398,6 +398,8 @@ public sealed partial class FinancialComparisonTests
             Reads++;
             return Task.FromResult(expenses.SingleOrDefault(expense => expense.Id == expenseId));
         }
+        public Task<ExpenseBatchResult> AddBatchAsync(IReadOnlyList<Expense> expenses, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task AddAsync(Expense expense, CancellationToken cancellationToken) => throw new InvalidOperationException("Writes forbidden");
         public Task DeleteAsync(Expense expense, CancellationToken cancellationToken) => throw new InvalidOperationException("Writes forbidden");
         public Task<IReadOnlyList<Expense>> ListByPeriodAsync(DateTime periodStartUtc, DateTime periodEndExclusiveUtc, CancellationToken cancellationToken) => throw new NotSupportedException();
